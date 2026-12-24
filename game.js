@@ -599,6 +599,9 @@
     bridge.on('displayMode', (mode) => {
       audio.minimized = mode === 'MINIMIZED';
     });
+    if (bridge.ready) {
+      renderLobby();
+    }
 
     bridge.on('message', ({ from, data }) => {
       if (!data || typeof data !== 'object') return;

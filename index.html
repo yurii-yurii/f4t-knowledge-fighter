@@ -20,8 +20,9 @@
       height: 100%;
       max-width: 860px;
       margin: 0 auto;
-      padding: 8px;
-      gap: 8px;
+      padding: 6px;
+      gap: 6px;
+      overflow-y: auto;
     }
     .hud {
       display: grid;
@@ -119,7 +120,7 @@
     .stage {
       position: relative;
       flex: 1 1 auto;
-      min-height: 165px;
+      min-height: 115px;
       background: #0b1021;
       border: 1px solid #334155;
       border-radius: 12px;
@@ -156,22 +157,25 @@
     }
     .hero-row {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
     }
     .hero-chip {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 4px;
       background: #1e293b;
       color: #e2e8f0;
       border: 2px solid #475569;
       border-radius: 8px;
-      padding: 6px 4px;
-      font-size: 12px;
+      padding: 5px 2px;
+      font-size: 10px;
       font-weight: 700;
       cursor: pointer;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
     }
     .hero-chip .dot {
       width: 10px;
@@ -291,6 +295,14 @@
     .opt-btn.selected { border-color: #fbbf24; }
     .opt-btn.correct { background: #14532d; border-color: #22c55e; }
     .opt-btn.wrong { background: #7f1d1d; border-color: #ef4444; }
+    @media (max-width: 520px), (max-height: 560px) {
+      .app { padding: 4px; gap: 4px; }
+      .hud { padding: 5px 7px; gap: 6px; }
+      .panel { padding: 6px 8px; gap: 5px; flex-shrink: 0; }
+      .ready-row { padding: 4px 6px; font-size: 10px; }
+      .ready-badge { padding: 2px 5px; font-size: 10px; }
+      .primary-btn { padding: 7px 10px; font-size: 12px; }
+    }
     .result-title {
       font-size: 20px;
       font-weight: 800;
