@@ -1,4 +1,4 @@
-// Free4Talk Room Arena: 1v1 Duel (2 Ready) & Round-Robin Tournament (3+ Ready) + Spectator Mode
+// Hardened Free4Talk Room Arena: 1v1 Duel (2 Ready) & Round-Robin Tournament (3+ Ready) + Spectator Mode
 (function () {
   const MAX_HP = 100;
   const BASE_DAMAGE = 14;
@@ -7,6 +7,7 @@
   const CAST_WINDUP_MS = 240;
   const SPEAR_FLIGHT_MS = 1050;
   const QUESTION_TIMEOUT_MS = 14000;
+  const VALID_HEROES = new Set(['arthur', 'sylvana', 'magnus', 'morgana']);
 
   const HERO_COLORS = {
     arthur: '#38b6ff',
@@ -14,6 +15,21 @@
     magnus: '#ff6a1a',
     morgana: '#c44dff'
   };
+
+  function safeHero(hero) {
+    return typeof hero === 'string' && VALID_HEROES.has(hero) ? hero : 'arthur';
+  }
+
+  function clampInt(val, min, max, fallback = min) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  }
+
+  function safeText(val, maxLen = 180) {
+    if (typeof val !== 'string') return '';
+    return val.slice(0, maxLen);
+  }
 
   function getSpeedMultiplier(elapsedSec) {
     if (elapsedSec <= 0.9) return { mult: 2.5, barPct: 100 };
@@ -78,10 +94,11 @@
   let roundTimer = null;
   let countdownTimer = null;
   let nextMatchTimer = null;
+  const lastUpdateByPeer = new Map();
 
   const room = {
     phase: 'LOBBY', // LOBBY | MATCH | BETWEEN | PODIUM
-    players: {},    // id -> { id, hero, ready }
+    players: {},    // id -> { id, hero, ready, seenViaMsg }
     myHero: 'arthur',
     myReady: false,
     hostId: null,   // Whoever clicks START becomes the active match/tournament host
@@ -104,13 +121,13 @@
     roundTimeLeft: ROUND_DURATION_SEC,
     currentQ: null,
     qStartAt: 0,
+    qSentAt: 0,
     answered: { A: false, B: false },
     firstHit: null
   };
 
-  // Active host: whoever started the match, or OWNER, or lowest participant ID
   function getHostId() {
-    if (room.hostId) return room.hostId;
+    if (room.hostId && window.F4TBridge.isSafeId(room.hostId)) return room.hostId;
     const list = window.F4TBridge.participants || [];
     const owner = list.find((p) => p.role === 'OWNER');
     if (owner) return owner.id;
@@ -158,22 +175,29 @@
     return side === 'left' ? 'A' : 'B';
   }
 
-  function nameHtml(id) {
+  // XSS-safe DOM builder for participant names (zero innerHTML)
+  function renderNameNode(container, id) {
+    container.textContent = '';
     const bridge = window.F4TBridge;
-    if (bridge.inF4T && id) {
-      return `<iframe class="f4t-name" src="${bridge.profileUrl('name', id)}" sandbox="allow-scripts allow-same-origin"></iframe>`;
+    if (bridge.inF4T && bridge.isSafeId(id) && id !== 'local-player') {
+      const ifr = document.createElement('iframe');
+      ifr.className = 'f4t-name';
+      ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      ifr.src = bridge.profileUrl('name', id);
+      container.appendChild(ifr);
+    } else {
+      container.textContent = safeText(String(id || 'PLAYER'), 24);
     }
-    return id || 'PLAYER';
   }
 
   function updateHUD() {
     const leftSlot = sideToSlot('left');
     const rightSlot = sideToSlot('right');
 
-    $('hp-left-fill').style.width = `${Math.max(0, match.hp[leftSlot])}%`;
-    $('hp-right-fill').style.width = `${Math.max(0, match.hp[rightSlot])}%`;
-    $('hp-left-text').textContent = `${Math.max(0, match.hp[leftSlot])} HP`;
-    $('hp-right-text').textContent = `${Math.max(0, match.hp[rightSlot])} HP`;
+    $('hp-left-fill').style.width = `${clampInt(match.hp[leftSlot], 0, MAX_HP)}%`;
+    $('hp-right-fill').style.width = `${clampInt(match.hp[rightSlot], 0, MAX_HP)}%`;
+    $('hp-left-text').textContent = `${clampInt(match.hp[leftSlot], 0, MAX_HP)} HP`;
+    $('hp-right-text').textContent = `${clampInt(match.hp[rightSlot], 0, MAX_HP)} HP`;
     $('score-text').textContent = `R${match.round} • ${match.wins[leftSlot]} : ${match.wins[rightSlot]}`;
     $('round-timer').textContent = `${match.roundTimeLeft}s`;
     $('streak-left').textContent = `⚡ ${match.streak[leftSlot]}/3`;
@@ -190,8 +214,8 @@
     const rightSlot = sideToSlot('right');
     const leftId = leftSlot === 'A' ? match.aId : match.bId;
     const rightId = rightSlot === 'A' ? match.aId : match.bId;
-    $('left-name-slot').innerHTML = nameHtml(leftId);
-    $('right-name-slot').innerHTML = nameHtml(rightId);
+    renderNameNode($('left-name-slot'), leftId);
+    renderNameNode($('right-name-slot'), rightId);
 
     if (arena) {
       const leftHero = leftSlot === 'A' ? match.aHero : match.bHero;
@@ -202,7 +226,7 @@
 
   // ==================== ROOM LOBBY (AUTO-HANDSHAKE) ====================
   function ensurePlayer(id) {
-    if (!id) return null;
+    if (!window.F4TBridge.isSafeId(id)) return null;
     const isMe = id === window.F4TBridge.me.id;
     if (!room.players[id]) {
       room.players[id] = {
@@ -217,20 +241,17 @@
 
   function syncPlayersFromParticipants() {
     const bridge = window.F4TBridge;
-    const myId = (bridge.me && bridge.me.id) ? bridge.me.id : 'local-player';
+    const myId = (bridge.me && bridge.isSafeId(bridge.me.id)) ? bridge.me.id : 'local-player';
 
-    // 1. Always ensure local player exists
     const meEntry = ensurePlayer(myId);
     if (meEntry) {
       meEntry.hero = room.myHero;
       meEntry.ready = room.myReady;
     }
-    // Remove placeholder 'local-player' once real F4T id arrives
     if (myId !== 'local-player' && room.players['local-player']) {
       delete room.players['local-player'];
     }
 
-    // 2. Add everyone from PARTICIPANT_LIST
     for (const p of bridge.participants) {
       if (p && p.id) ensurePlayer(p.id);
     }
@@ -254,7 +275,7 @@
       startBtn.disabled = true;
       startBtn.classList.remove('can-start');
       startBtn.textContent = 'START (NEED 2 READY)';
-      rosterEl.innerHTML = '';
+      rosterEl.textContent = '';
       return;
     }
 
@@ -263,32 +284,52 @@
     readyBtn.textContent = room.myReady ? 'READY ✓ (CANCEL)' : 'READY';
 
     if (list.length < 2) {
-      statusEl.textContent = `Players in room: 1 • Waiting for 2nd player to open the app...`;
+      statusEl.textContent = 'Players in room: 1 • Waiting for 2nd player to open the app...';
     } else if (readyList.length < 2) {
       statusEl.textContent = `Players in room: ${list.length} • Press READY (${readyList.length}/2 min)`;
     } else if (readyList.length === 2) {
-      statusEl.textContent = `2 players ready — 1v1 Duel unlocked!`;
+      statusEl.textContent = '2 players ready — 1v1 Duel unlocked!';
     } else {
       statusEl.textContent = `${readyList.length} players ready — Round-Robin Tournament unlocked!`;
     }
 
-    // Dynamic scaling class based on player count
     rosterEl.classList.remove('size-sm', 'size-xs');
     if (list.length >= 5) rosterEl.classList.add('size-xs');
     else if (list.length >= 3) rosterEl.classList.add('size-sm');
 
-    rosterEl.innerHTML = '';
+    rosterEl.textContent = '';
     list.forEach((p, idx) => {
       const item = document.createElement('div');
       item.className = `roster-item${p.ready ? ' is-ready' : ''}`;
-      const crown = p.id === hostId ? '👑' : `#${idx + 1}`;
-      const youTag = p.id === bridge.me.id ? ' (YOU)' : '';
-      const shortHero = list.length >= 3 ? p.hero.slice(0, 3).toUpperCase() : p.hero.toUpperCase();
-      item.innerHTML = `<span class="roster-name"><span>${crown}</span>${nameHtml(p.id)}<span>${youTag}</span></span><span class="roster-tag">[${shortHero}] ${p.ready ? '✓' : '…'}</span>`;
+
+      const nameWrap = document.createElement('span');
+      nameWrap.className = 'roster-name';
+
+      const prefixSpan = document.createElement('span');
+      prefixSpan.textContent = p.id === hostId ? '👑' : `#${idx + 1}`;
+      nameWrap.appendChild(prefixSpan);
+
+      const frameSlot = document.createElement('span');
+      renderNameNode(frameSlot, p.id);
+      nameWrap.appendChild(frameSlot);
+
+      if (p.id === bridge.me.id) {
+        const youSpan = document.createElement('span');
+        youSpan.textContent = ' (YOU)';
+        nameWrap.appendChild(youSpan);
+      }
+
+      const tag = document.createElement('span');
+      tag.className = 'roster-tag';
+      const heroCode = safeHero(p.hero);
+      const shortHero = list.length >= 3 ? heroCode.slice(0, 3).toUpperCase() : heroCode.toUpperCase();
+      tag.textContent = `[${shortHero}] ${p.ready ? '✓' : '…'}`;
+
+      item.appendChild(nameWrap);
+      item.appendChild(tag);
       rosterEl.appendChild(item);
     });
 
-    // ANY player can press START once >= 2 players are READY
     const enoughReady = readyList.length >= 2;
     if (enoughReady) {
       startBtn.disabled = false;
@@ -302,7 +343,7 @@
 
     if (room.phase === 'LOBBY' && arena) {
       const opp = list.find((p) => p.id !== bridge.me.id);
-      arena.setHeroes(room.myHero, opp ? opp.hero : 'morgana');
+      arena.setHeroes(room.myHero, opp ? safeHero(opp.hero) : 'morgana');
     }
   }
 
@@ -384,13 +425,12 @@
 
     const payload = {
       type: 'MATCH_START',
-      hostId: room.hostId || window.F4TBridge.me.id,
       matchIndex: room.matchIndex,
       totalMatches: room.schedule.length,
       aId: pA.id,
       bId: pB.id,
-      aHero: pA.hero,
-      bHero: pB.hero,
+      aHero: safeHero(pA.hero),
+      bHero: safeHero(pB.hero),
       arenaId,
       standings: room.standings
     };
@@ -400,21 +440,37 @@
     nextQuestion();
   }
 
+  function sanitizeStandings(raw) {
+    const clean = {};
+    if (!raw || typeof raw !== 'object') return clean;
+    for (const [k, row] of Object.entries(raw)) {
+      if (!window.F4TBridge.isSafeId(k) || !row || typeof row !== 'object') continue;
+      clean[k] = {
+        id: k,
+        wins: clampInt(row.wins, 0, 100),
+        losses: clampInt(row.losses, 0, 100),
+        roundDiff: clampInt(row.roundDiff, -200, 200, 0)
+      };
+    }
+    return clean;
+  }
+
   function applyMatchStart(data) {
+    if (!window.F4TBridge.isSafeId(data.aId) || !window.F4TBridge.isSafeId(data.bId)) return;
     clearTimeout(nextMatchTimer);
     cancelCountdown();
     room.phase = 'MATCH';
-    if (data.hostId) room.hostId = data.hostId;
-    room.matchIndex = data.matchIndex;
-    room.standings = data.standings || room.standings;
+    room.matchIndex = clampInt(data.matchIndex, 0, 100);
+    const totalMatches = clampInt(data.totalMatches, 1, 100, 1);
+    if (data.standings) room.standings = sanitizeStandings(data.standings);
 
     const myId = window.F4TBridge.me.id;
     match.aId = data.aId;
     match.bId = data.bId;
-    match.aHero = data.aHero;
-    match.bHero = data.bHero;
+    match.aHero = safeHero(data.aHero);
+    match.bHero = safeHero(data.bHero);
     match.mySlot = myId === data.aId ? 'A' : (myId === data.bId ? 'B' : 'SPEC');
-    match.arenaId = data.arenaId;
+    match.arenaId = typeof data.arenaId === 'string' ? data.arenaId : 'academy_courtyard';
     match.hp = { A: MAX_HP, B: MAX_HP };
     match.wins = { A: 0, B: 0 };
     match.streak = { A: 0, B: 0 };
@@ -433,10 +489,10 @@
 
     const badge = $('stage-badge');
     if (match.mySlot === 'SPEC') {
-      badge.textContent = `👁️ SPECTATOR • MATCH ${data.matchIndex + 1}/${data.totalMatches}`;
+      badge.textContent = `👁️ SPECTATOR • MATCH ${room.matchIndex + 1}/${totalMatches}`;
       badge.classList.remove('hidden');
-    } else if (data.totalMatches > 1) {
-      badge.textContent = `🏆 TOURNAMENT • MATCH ${data.matchIndex + 1}/${data.totalMatches}`;
+    } else if (totalMatches > 1) {
+      badge.textContent = `🏆 TOURNAMENT • MATCH ${room.matchIndex + 1}/${totalMatches}`;
       badge.classList.remove('hidden');
     } else {
       badge.classList.add('hidden');
@@ -491,14 +547,14 @@
       $('duel-status').textContent = 'Answer fast for up to x2.50 DMG!';
     }
 
-    $('q-prompt').textContent = q.p;
+    $('q-prompt').textContent = safeText(q.p, 160);
     const box = $('q-options');
-    box.innerHTML = '';
+    box.textContent = '';
 
-    q.o.forEach((opt, idx) => {
+    q.o.slice(0, 4).forEach((opt, idx) => {
       const btn = document.createElement('button');
       btn.className = 'opt-btn';
-      btn.textContent = opt;
+      btn.textContent = safeText(opt, 48);
       btn.disabled = isSpec;
       if (!isSpec) btn.onclick = () => submitLocalAnswer(idx, btn);
       box.appendChild(btn);
@@ -540,6 +596,15 @@
 
   function handleAnswer(slot, idx, elapsedMs) {
     if (match.answered[slot] || !match.currentQ) return;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= match.currentQ.o.length) return;
+
+    // Anti-cheat: clamp client elapsed against host's real question send time (allow up to 400ms RTT jitter)
+    const hostElapsed = Math.max(0, Date.now() - match.qSentAt);
+    const clampedElapsed = Math.max(
+      Math.max(0, hostElapsed - 450),
+      Math.min(Number.isFinite(elapsedMs) ? elapsedMs : hostElapsed, QUESTION_TIMEOUT_MS)
+    );
+
     match.answered[slot] = true;
     const isCorrect = idx === match.currentQ.c;
 
@@ -565,7 +630,7 @@
     updateHUD();
 
     if (!match.firstHit) {
-      const { mult } = getSpeedMultiplier(elapsedMs / 1000);
+      const { mult } = getSpeedMultiplier(clampedElapsed / 1000);
       const rawDmg = Math.round(BASE_DAMAGE * mult);
       match.firstHit = { casterSlot: slot, rawDmg, finalDmg: rawDmg, isGuardBreak, blocked: false };
 
@@ -623,7 +688,7 @@
       if (room.phase !== 'MATCH') return;
       arena.spawnProjectile(casterSide, hero, SPEAR_FLIGHT_MS, isGuardBreak, () => {
         const hitInfo = match.firstHit || { finalDmg: BASE_DAMAGE, isGuardBreak: false, blocked: false };
-        const dmg = hitInfo.finalDmg;
+        const dmg = clampInt(hitInfo.finalDmg, 0, 50, BASE_DAMAGE);
         match.hp[targetSlot] = Math.max(0, match.hp[targetSlot] - dmg);
         arena.triggerState(targetSide, match.hp[targetSlot] <= 0 ? 'ko' : 'hit', 420);
 
@@ -693,6 +758,7 @@
     if (room.phase !== 'MATCH' || !isHost()) return;
     const raw = drawNextQuestion();
     const q = shuffleQuestion(raw);
+    match.qSentAt = Date.now();
     showQuestion(q);
 
     window.F4TBridge.broadcast({
@@ -783,12 +849,29 @@
     }
 
     const table = $('standings-table');
-    table.innerHTML = '';
+    table.textContent = '';
     sorted.forEach((row, idx) => {
       const div = document.createElement('div');
       div.className = `standings-row${idx === 0 ? ' top1' : ''}`;
-      const medal = idx === 0 ? '🏆' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
-      div.innerHTML = `<span>${medal} ${nameHtml(row.id)}</span><span>${row.wins}W - ${row.losses}L (${row.roundDiff >= 0 ? '+' : ''}${row.roundDiff})</span>`;
+
+      const leftSpan = document.createElement('span');
+      leftSpan.style.display = 'flex';
+      leftSpan.style.alignItems = 'center';
+      leftSpan.style.gap = '4px';
+
+      const medalSpan = document.createElement('span');
+      medalSpan.textContent = idx === 0 ? '🏆' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+      leftSpan.appendChild(medalSpan);
+
+      const nameSpan = document.createElement('span');
+      renderNameNode(nameSpan, row.id);
+      leftSpan.appendChild(nameSpan);
+
+      const statsSpan = document.createElement('span');
+      statsSpan.textContent = `${row.wins}W - ${row.losses}L (${row.roundDiff >= 0 ? '+' : ''}${row.roundDiff})`;
+
+      div.appendChild(leftSpan);
+      div.appendChild(statsSpan);
       table.appendChild(div);
     });
   }
@@ -802,7 +885,7 @@
       btn.onclick = () => {
         document.querySelectorAll('.hero-chip').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
-        room.myHero = btn.dataset.hero;
+        room.myHero = safeHero(btn.dataset.hero);
         renderLobby();
         sendMyProfile();
       };
@@ -822,7 +905,7 @@
       room.hostId = bridge.me.id;
       $('btn-start').disabled = true;
       $('btn-start').textContent = 'STARTING...';
-      bridge.broadcast({ type: 'CLAIM_HOST', hostId: room.hostId }, 'TCP');
+      bridge.broadcast({ type: 'CLAIM_HOST' }, 'TCP');
       beginMatchSequence();
     };
 
@@ -866,7 +949,6 @@
         renderLobby();
         sendMyProfile();
       } else if (room.phase === 'MATCH' && isHost()) {
-        // Walkover if one of the active fighters disconnected
         const ids = new Set(bridge.participants.map((p) => p.id));
         if (!ids.has(match.aId) && ids.has(match.bId)) {
           endCurrentMatch('B');
@@ -882,83 +964,103 @@
 
     bridge.on('message', ({ from, data }) => {
       if (!data || typeof data !== 'object') return;
+      const hostId = getHostId();
 
       if (data.type === 'CLAIM_HOST') {
-        room.hostId = data.hostId || from;
-        cancelCountdown();
+        // Only accept host claim in LOBBY from a known room participant when >=2 are ready
+        const readyCount = Object.values(room.players).filter((p) => p.ready).length;
+        if (room.phase === 'LOBBY' && readyCount >= 2 && room.players[from]) {
+          room.hostId = from;
+          cancelCountdown();
+        }
       } else if (data.type === 'PLAYER_UPDATE') {
+        // Rate limit peer lobby updates (150ms) to prevent UI spam
+        const now = Date.now();
+        const prev = lastUpdateByPeer.get(from) || 0;
+        if (now - prev < 120) return;
+        lastUpdateByPeer.set(from, now);
+
         const isNewPeer = !room.players[from] || !room.players[from].seenViaMsg;
         const peer = ensurePlayer(from);
         if (peer) {
           peer.seenViaMsg = true;
-          if (data.hero) peer.hero = data.hero;
+          peer.hero = safeHero(data.hero);
           if (typeof data.ready === 'boolean') peer.ready = data.ready;
         }
         if (room.phase === 'LOBBY') renderLobby();
-        // Auto-reply once so both peers always discover each other's state
         if (isNewPeer && from !== bridge.me.id) {
           bridge.send(from, { type: 'PLAYER_UPDATE', hero: room.myHero, ready: room.myReady }, 'TCP');
         }
-      } else if (data.type === 'COUNTDOWN' && !isHost()) {
-        $('lobby-status').textContent = `Starting in ${data.step}...`;
-      } else if (data.type === 'MATCH_START' && !isHost()) {
+      } else if (data.type === 'COUNTDOWN' && from === hostId && !isHost() && room.phase === 'LOBBY') {
+        const s = clampInt(data.step, 1, 5, 1);
+        $('lobby-status').textContent = `Starting in ${s}...`;
+      } else if (data.type === 'MATCH_START' && from === hostId && !isHost()) {
         applyMatchStart(data);
-      } else if (data.type === 'Q' && !isHost()) {
-        match.round = data.round;
-        match.roundTimeLeft = data.roundTimeLeft ?? ROUND_DURATION_SEC;
-        match.hp = data.hp;
-        match.wins = data.wins;
-        match.streak = data.streak;
+      } else if (data.type === 'Q' && from === hostId && !isHost() && room.phase === 'MATCH') {
+        if (typeof data.p !== 'string' || !Array.isArray(data.o) || data.o.length < 2) return;
+        match.round = clampInt(data.round, 1, 10, match.round);
+        match.roundTimeLeft = clampInt(data.roundTimeLeft, 0, ROUND_DURATION_SEC, ROUND_DURATION_SEC);
+        if (data.hp && typeof data.hp === 'object') {
+          match.hp = { A: clampInt(data.hp.A, 0, MAX_HP, MAX_HP), B: clampInt(data.hp.B, 0, MAX_HP, MAX_HP) };
+        }
+        if (data.wins && typeof data.wins === 'object') {
+          match.wins = { A: clampInt(data.wins.A, 0, 5), B: clampInt(data.wins.B, 0, 5) };
+        }
+        if (data.streak && typeof data.streak === 'object') {
+          match.streak = { A: clampInt(data.streak.A, 0, 3), B: clampInt(data.streak.B, 0, 3) };
+        }
         updateHUD();
         showQuestion({ p: data.p, o: data.o, c: -1 });
-      } else if (data.type === 'ANS' && isHost()) {
+      } else if (data.type === 'ANS' && isHost() && room.phase === 'MATCH') {
         const senderSlot = from === match.aId ? 'A' : (from === match.bId ? 'B' : null);
         if (senderSlot) handleAnswer(senderSlot, data.idx, data.elapsed);
-      } else if (data.type === 'EVT' && !isHost()) {
-        if (data.kind === 'CAST') {
+      } else if (data.type === 'EVT' && from === hostId && !isHost() && room.phase === 'MATCH') {
+        if (data.kind === 'CAST' && (data.casterSlot === 'A' || data.casterSlot === 'B')) {
+          const rawDmg = clampInt(data.rawDmg, 0, 50, BASE_DAMAGE);
           match.firstHit = {
             casterSlot: data.casterSlot,
-            rawDmg: data.rawDmg,
-            finalDmg: data.rawDmg,
+            rawDmg,
+            finalDmg: rawDmg,
             isGuardBreak: !!data.isGuardBreak,
             blocked: false
           };
-          if (data.streak) {
-            match.streak = data.streak;
+          if (data.streak && typeof data.streak === 'object') {
+            match.streak = { A: clampInt(data.streak.A, 0, 3), B: clampInt(data.streak.B, 0, 3) };
             updateHUD();
           }
           launchAttack(data.casterSlot, !!data.isGuardBreak);
           const btns = document.querySelectorAll('.opt-btn');
-          if (btns[data.correctIdx]) btns[data.correctIdx].classList.add('correct');
+          const cIdx = clampInt(data.correctIdx, -1, btns.length - 1, -1);
+          if (cIdx >= 0 && btns[cIdx]) btns[cIdx].classList.add('correct');
           if (match.mySlot !== 'SPEC' && data.casterSlot !== match.mySlot && !match.answered[match.mySlot]) {
             $('duel-panel').classList.add('state-incoming');
             $('duel-status').textContent = data.isGuardBreak
               ? '💥 INCOMING GUARD BREAK! UNBLOCKABLE!'
               : '🛡️ INCOMING SPELL! ANSWER NOW TO BLOCK!';
           }
-        } else if (data.kind === 'BLOCK') {
+        } else if (data.kind === 'BLOCK' && (data.blockerSlot === 'A' || data.blockerSlot === 'B')) {
           if (match.firstHit) {
-            match.firstHit.finalDmg = data.finalDmg;
+            match.firstHit.finalDmg = clampInt(data.finalDmg, 0, 50, match.firstHit.finalDmg);
             match.firstHit.blocked = true;
           }
-          if (data.streak) {
-            match.streak = data.streak;
+          if (data.streak && typeof data.streak === 'object') {
+            match.streak = { A: clampInt(data.streak.A, 0, 3), B: clampInt(data.streak.B, 0, 3) };
             updateHUD();
           }
           arena.triggerState(slotToSide(data.blockerSlot), 'block', 900);
           audio.block();
         }
-      } else if (data.type === 'MATCH_END' && !isHost()) {
+      } else if (data.type === 'MATCH_END' && from === hostId && !isHost()) {
         clearQuestionTimers();
         clearInterval(roundTimer);
-        room.standings = data.standings || room.standings;
+        if (data.standings) room.standings = sanitizeStandings(data.standings);
         const winnerSlot = data.winnerId === match.aId ? 'A' : 'B';
         const loserSlot = winnerSlot === 'A' ? 'B' : 'A';
         arena.triggerState(slotToSide(winnerSlot), 'victory', 4000);
         arena.triggerState(slotToSide(loserSlot), 'ko', 4000);
         if (match.mySlot === winnerSlot) audio.win();
         showStandingsScreen(!data.hasMore);
-      } else if (data.type === 'BACK_TO_LOBBY' && !isHost()) {
+      } else if (data.type === 'BACK_TO_LOBBY' && from === hostId && !isHost()) {
         room.phase = 'LOBBY';
         room.hostId = null;
         room.myReady = false;

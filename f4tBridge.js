@@ -1,7 +1,8 @@
-// Free4Talk External App Bridge (window.postMessage protocol)
-// Supports both https://www.free4talk.com and https://free4talk.com + offline fallback.
+// Free4Talk External App Bridge (Hardened window.postMessage protocol)
+// Supports https://www.free4talk.com and https://free4talk.com + strict validation.
 (function () {
   const ALLOWED_ORIGINS = ['https://www.free4talk.com', 'https://free4talk.com'];
+  const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
   function detectParentOrigin() {
     try {
@@ -10,19 +11,28 @@
         if (ALLOWED_ORIGINS.includes(u.origin)) return u.origin;
       }
     } catch (e) {}
-    return 'https://www.free4talk.com';
+    return null;
+  }
+
+  function sanitizeId(id) {
+    return typeof id === 'string' && SAFE_ID_RE.test(id) ? id : null;
   }
 
   class F4TBridge {
     constructor() {
       this.inF4T = window.self !== window.top;
-      this.parentOrigin = detectParentOrigin();
+      this.detectedOrigin = detectParentOrigin();
+      this.parentOrigin = this.detectedOrigin || 'https://www.free4talk.com';
       this.me = { id: 'local-player', role: 'OWNER' };
       this.participants = [{ id: 'local-player', role: 'OWNER' }];
       this.displayMode = 'NORMAL';
       this.ready = false;
       this.listeners = new Map();
       this._init();
+    }
+
+    isSafeId(id) {
+      return !!sanitizeId(id);
     }
 
     on(event, fn) {
@@ -62,14 +72,30 @@
         if (!msg || typeof msg !== 'object') return;
 
         switch (msg.cmd) {
-          case 'ME':
-            this.me = msg.data || this.me;
-            this.emit('me', this.me);
+          case 'ME': {
+            const d = msg.data;
+            if (d && typeof d === 'object' && sanitizeId(d.id)) {
+              this.me = {
+                id: d.id,
+                role: d.role === 'OWNER' ? 'OWNER' : 'GUEST'
+              };
+              this.emit('me', this.me);
+            }
             break;
-          case 'PARTICIPANT_LIST':
-            this.participants = Array.isArray(msg.data) ? msg.data : [];
-            this.emit('participants', this.participants);
+          }
+          case 'PARTICIPANT_LIST': {
+            if (Array.isArray(msg.data)) {
+              this.participants = msg.data
+                .filter((p) => p && typeof p === 'object' && sanitizeId(p.id))
+                .slice(0, 64)
+                .map((p) => ({
+                  id: p.id,
+                  role: p.role === 'OWNER' ? 'OWNER' : 'GUEST'
+                }));
+              this.emit('participants', this.participants);
+            }
             break;
+          }
           case 'DISPLAY_MODE':
             this.displayMode = msg.data === 'MINIMIZED' ? 'MINIMIZED' : 'NORMAL';
             this.emit('displayMode', this.displayMode);
@@ -77,26 +103,48 @@
           case 'READY':
             this._markReady(false);
             break;
-          case 'MESSAGE':
-            this.emit('message', { from: msg.from, data: msg.data });
+          case 'MESSAGE': {
+            const from = sanitizeId(msg.from);
+            if (!from || !msg.data || typeof msg.data !== 'object') return;
+            this.emit('message', { from, data: msg.data });
             break;
+          }
         }
       });
 
-      window.parent.postMessage({ cmd: 'READY' }, '*');
+      // Send READY strictly to verified Free4Talk origin(s) instead of '*'
+      if (this.detectedOrigin) {
+        window.parent.postMessage({ cmd: 'READY' }, this.detectedOrigin);
+      } else {
+        ALLOWED_ORIGINS.forEach((origin) => {
+          window.parent.postMessage({ cmd: 'READY' }, origin);
+        });
+      }
 
-      // Safety fallback so UI never stays stuck on "Initializing..."
       setTimeout(() => {
         if (!this.ready) this._markReady(false);
       }, 2000);
     }
 
     send(toIds, data, protocol = 'TCP') {
-      if (!this.inF4T) return;
-      const to = Array.isArray(toIds) ? toIds.join('|') : toIds;
-      if (!to) return;
+      if (!this.inF4T || !data || typeof data !== 'object') return;
+      const list = (Array.isArray(toIds) ? toIds : [toIds]).filter((id) => sanitizeId(id));
+      if (list.length === 0) return;
+
+      try {
+        const serialized = JSON.stringify(data);
+        if (serialized.length > 8192) return;
+      } catch (e) {
+        return;
+      }
+
       window.parent.postMessage(
-        { cmd: 'MESSAGE', protocol, to, data },
+        {
+          cmd: 'MESSAGE',
+          protocol: protocol === 'UDP' ? 'UDP' : 'TCP',
+          to: list.join('|'),
+          data
+        },
         this.parentOrigin
       );
     }
@@ -115,7 +163,10 @@
     }
 
     profileUrl(type, id) {
-      return `${this.parentOrigin}/external-app-client.html?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`;
+      const safeType = type === 'avatar' ? 'avatar' : 'name';
+      const safeId = sanitizeId(id);
+      if (!safeId) return 'about:blank';
+      return `${this.parentOrigin}/external-app-client.html?type=${safeType}&id=${encodeURIComponent(safeId)}`;
     }
   }
 
