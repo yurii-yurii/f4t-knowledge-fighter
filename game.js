@@ -482,6 +482,10 @@
     state.mode = 'END';
     clearQuestionTimers();
     clearInterval(roundTimer);
+    if (arena) {
+      arena.triggerState(localWon ? 'left' : 'right', 'victory', 5000);
+      arena.triggerState(localWon ? 'right' : 'left', 'ko', 5000);
+    }
     $('duel-panel').classList.add('hidden');
     $('result-panel').classList.remove('hidden');
     $('result-title').textContent = localWon ? 'VICTORY!' : 'DEFEAT!';

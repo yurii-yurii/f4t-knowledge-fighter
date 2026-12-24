@@ -1,46 +1,39 @@
-// 2D Arcane Arena Renderer using existing game assets (arenas, hero portraits, VFX projectiles)
+// Lightweight 2D Vector/Canvas Renderer: 3 Procedural Arenas + 4 Posed Heroes + VFX (0 external image assets)
 (function () {
-  const ARENA_IDS = [
-    'academy_courtyard',
-    'astral_observatory',
-    'desert_citadel',
-    'enchanted_forest',
-    'frozen_sanctuary',
-    'grand_library',
-    'shadow_cathedral',
-    'sky_bastion',
-    'sunken_atlantis',
-    'volcanic_citadel'
-  ];
+  const ARENA_IDS = ['academy_courtyard', 'enchanted_forest', 'volcanic_citadel'];
 
   const HERO_THEMES = {
     arthur: {
-      name: 'Arthur',
       primary: '#38b6ff',
-      secondary: '#9ee8ff',
+      secondary: '#bae6fd',
       robe: '#1e3a8a',
-      sprite: 'assets/vfx/proj_arthur.png'
+      trim: '#fbbf24',
+      skin: '#fde68a',
+      hair: '#fcd34d'
     },
     sylvana: {
-      name: 'Sylvana',
       primary: '#26e6b8',
-      secondary: '#b8fff0',
+      secondary: '#a7f3d0',
       robe: '#065f46',
-      sprite: null
+      trim: '#34d399',
+      skin: '#fde68a',
+      hair: '#fde047'
     },
     magnus: {
-      name: 'Magnus',
       primary: '#ff6a1a',
-      secondary: '#ffe270',
+      secondary: '#fde047',
       robe: '#7c2d12',
-      sprite: 'assets/vfx/proj_magnus.png'
+      trim: '#f59e0b',
+      skin: '#fed7aa',
+      hair: '#ea580c'
     },
     morgana: {
-      name: 'Morgana',
       primary: '#c44dff',
-      secondary: '#f3b8ff',
-      robe: '#4c1d95',
-      sprite: 'assets/vfx/proj_morgana.png'
+      secondary: '#f5d0fe',
+      robe: '#3b0764',
+      trim: '#a855f7',
+      skin: '#e9d5ff',
+      hair: '#1e1b4b'
     }
   };
 
@@ -52,11 +45,7 @@
       this.h = 340;
       this.dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      this.portraits = {};
-      this.projSprites = {};
-      this.arenaImages = {};
       this.currentArenaId = ARENA_IDS[Math.floor(Math.random() * ARENA_IDS.length)];
-
       this.left = { hero: 'arthur', state: 'idle', timer: 0, shieldTimer: 0, hot: false };
       this.right = { hero: 'morgana', state: 'idle', timer: 0, shieldTimer: 0, hot: false };
 
@@ -65,19 +54,18 @@
       this.particles = [];
       this.rings = [];
       this.texts = [];
-      this.motes = Array.from({ length: 28 }, () => ({
+      this.motes = Array.from({ length: 26 }, () => ({
         x: Math.random(),
         y: Math.random(),
-        r: 1 + Math.random() * 2,
-        vy: 0.0004 + Math.random() * 0.0008,
-        vx: (Math.random() - 0.5) * 0.0004,
-        a: 0.25 + Math.random() * 0.55
+        r: 1.2 + Math.random() * 2.2,
+        vy: 0.00035 + Math.random() * 0.00075,
+        vx: (Math.random() - 0.5) * 0.00035,
+        a: 0.3 + Math.random() * 0.5
       }));
 
       this.shake = 0;
       this.lastTime = performance.now();
 
-      this._preloadAssets();
       this._resize();
       if (typeof ResizeObserver !== 'undefined') {
         new ResizeObserver(() => this._resize()).observe(canvas.parentElement);
@@ -87,34 +75,12 @@
       requestAnimationFrame((t) => this._loop(t));
     }
 
-    _preloadAssets() {
-      Object.keys(HERO_THEMES).forEach((hid) => {
-        const pImg = new Image();
-        pImg.src = `assets/heroes/${hid}/portrait.png`;
-        this.portraits[hid] = pImg;
-
-        const sf = HERO_THEMES[hid].sprite;
-        if (sf) {
-          const sImg = new Image();
-          sImg.src = sf;
-          this.projSprites[hid] = sImg;
-        }
-      });
-      this.setArena(this.currentArenaId);
-    }
-
     getRandomArenaId() {
       return ARENA_IDS[Math.floor(Math.random() * ARENA_IDS.length)];
     }
 
     setArena(arenaId) {
-      if (!ARENA_IDS.includes(arenaId)) return;
-      this.currentArenaId = arenaId;
-      if (!this.arenaImages[arenaId]) {
-        const img = new Image();
-        img.src = `assets/arenas/${arenaId}.jpg`;
-        this.arenaImages[arenaId] = img;
-      }
+      if (ARENA_IDS.includes(arenaId)) this.currentArenaId = arenaId;
     }
 
     setHeroes(leftHero, rightHero) {
@@ -131,25 +97,24 @@
       const target = side === 'left' ? this.left : this.right;
       target.state = state;
       target.timer = durationMs;
-      if (state === 'block') {
-        target.shieldTimer = durationMs;
-      }
+      if (state === 'block') target.shieldTimer = durationMs;
     }
 
     _anchor(side) {
       const floorY = this.h * 0.80;
-      const x = side === 'left' ? this.w * 0.16 : this.w * 0.84;
-      return { x, y: floorY - this.h * 0.16, floorY };
+      const x = side === 'left' ? this.w * 0.17 : this.w * 0.83;
+      return { x, y: floorY, floorY };
     }
 
     spawnProjectile(fromSide, hero, flightMs, isGuardBreak, onImpact) {
       const start = this._anchor(fromSide);
       const end = this._anchor(fromSide === 'left' ? 'right' : 'left');
       const dir = fromSide === 'left' ? 1 : -1;
-      const sx = start.x + dir * (this.w * 0.05);
-      const sy = start.y - 6;
-      const ex = end.x - dir * (this.w * 0.03);
-      const ey = end.y - 4;
+      const scale = Math.min(this.w / 760, this.h / 340);
+      const sx = start.x + dir * (44 * scale);
+      const sy = start.floorY - 48 * scale;
+      const ex = end.x - dir * (24 * scale);
+      const ey = end.floorY - 46 * scale;
       const theme = HERO_THEMES[hero] || HERO_THEMES.arthur;
 
       this.portals.push({
@@ -179,10 +144,11 @@
 
     spawnImpact(side, color, isGuardBreak, text, textColor) {
       const pos = this._anchor(side);
+      const iy = pos.floorY - 46 * Math.min(this.w / 760, this.h / 340);
       this.shake = isGuardBreak ? 10 : 5;
       this.rings.push({
         x: pos.x,
-        y: pos.y,
+        y: iy,
         r: 8,
         maxR: isGuardBreak ? 76 : 48,
         color: isGuardBreak ? '#ffe07d' : color,
@@ -196,7 +162,7 @@
         const spd = (isGuardBreak ? 140 : 90) + Math.random() * 140;
         this.particles.push({
           x: pos.x,
-          y: pos.y,
+          y: iy,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd - 30,
           r: isGuardBreak ? 3.5 : 2.5,
@@ -209,7 +175,7 @@
       if (text) {
         this.texts.push({
           x: pos.x,
-          y: pos.y - 42,
+          y: iy - 34,
           text,
           color: textColor || '#ffffff',
           big: !!isGuardBreak,
@@ -231,80 +197,219 @@
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
 
-    _drawBackground(dt) {
+    // ==================== 3 PROCEDURAL ARENAS ====================
+    _drawArena(dt, now) {
       const ctx = this.ctx;
-      const img = this.arenaImages[this.currentArenaId];
-      if (img && img.complete && img.naturalWidth > 0) {
-        const scale = Math.max(this.w / img.naturalWidth, this.h / img.naturalHeight);
-        const dw = img.naturalWidth * scale;
-        const dh = img.naturalHeight * scale;
-        const dx = (this.w - dw) * 0.5;
-        const dy = (this.h - dh) * 0.65;
-        ctx.drawImage(img, dx, dy, dw, dh);
+      const w = this.w;
+      const h = this.h;
+      const floorY = h * 0.80;
+
+      if (this.currentArenaId === 'enchanted_forest') {
+        // 1. Enchanted Forest
+        const sky = ctx.createLinearGradient(0, 0, 0, floorY);
+        sky.addColorStop(0, '#041a1d');
+        sky.addColorStop(1, '#0b3b36');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, floorY);
+
+        // Glowing moonbeam
+        const glow = ctx.createRadialGradient(w * 0.5, h * 0.25, 10, w * 0.5, h * 0.25, w * 0.45);
+        glow.addColorStop(0, 'rgba(52, 211, 153, 0.22)');
+        glow.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, floorY);
+
+        // Silhouetted ancient trees
+        ctx.fillStyle = '#052622';
+        for (let i = 0; i < 9; i++) {
+          const tx = (i / 8) * w;
+          const tw = 16 + (i % 3) * 8;
+          ctx.fillRect(tx - tw * 0.5, 0, tw, floorY);
+          ctx.beginPath();
+          ctx.arc(tx, h * 0.14 + (i % 2) * 18, tw * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Glowing forest crystals
+        for (const cx of [w * 0.08, w * 0.92]) {
+          ctx.fillStyle = '#2dd4bf';
+          ctx.beginPath();
+          ctx.moveTo(cx, floorY - 36);
+          ctx.lineTo(cx - 10, floorY);
+          ctx.lineTo(cx + 10, floorY);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Mossy stone floor
+        const fl = ctx.createLinearGradient(0, floorY, 0, h);
+        fl.addColorStop(0, '#0f3f32');
+        fl.addColorStop(1, '#061814');
+        ctx.fillStyle = fl;
+        ctx.fillRect(0, floorY, w, h - floorY);
+        ctx.fillStyle = '#34d399';
+        ctx.fillRect(0, floorY, w, 2);
+
+      } else if (this.currentArenaId === 'volcanic_citadel') {
+        // 2. Volcanic Citadel
+        const sky = ctx.createLinearGradient(0, 0, 0, floorY);
+        sky.addColorStop(0, '#1a060b');
+        sky.addColorStop(1, '#4c1111');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, floorY);
+
+        // Distant volcano peaks
+        ctx.fillStyle = '#280a0d';
+        ctx.beginPath();
+        ctx.moveTo(0, floorY);
+        ctx.lineTo(w * 0.28, floorY * 0.36);
+        ctx.lineTo(w * 0.55, floorY);
+        ctx.lineTo(w * 0.78, floorY * 0.42);
+        ctx.lineTo(w, floorY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Lava glow pillars
+        const pulse = 0.75 + Math.sin(now * 0.005) * 0.25;
+        for (const lx of [w * 0.12, w * 0.88]) {
+          ctx.fillStyle = `rgba(255, 106, 26, ${0.5 * pulse})`;
+          ctx.fillRect(lx - 6, h * 0.2, 12, floorY - h * 0.2);
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(lx - 2, h * 0.2, 4, floorY - h * 0.2);
+        }
+
+        // Obsidian floor with lava cracks
+        const fl = ctx.createLinearGradient(0, floorY, 0, h);
+        fl.addColorStop(0, '#271216');
+        fl.addColorStop(1, '#0f0608');
+        ctx.fillStyle = fl;
+        ctx.fillRect(0, floorY, w, h - floorY);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(0, floorY, w, 2);
+
       } else {
-        const g = ctx.createLinearGradient(0, 0, 0, this.h);
-        g.addColorStop(0, '#0b1124');
-        g.addColorStop(1, '#18223d');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, this.w, this.h);
+        // 3. Academy Courtyard (Starry Night + Arches + Torches)
+        const sky = ctx.createLinearGradient(0, 0, 0, floorY);
+        sky.addColorStop(0, '#090d22');
+        sky.addColorStop(1, '#1a274c');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, floorY);
+
+        // Crescent Moon
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(w * 0.78, h * 0.18, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0d142c';
+        ctx.beginPath();
+        ctx.arc(w * 0.78 + 8, h * 0.18 - 4, 19, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Stone arches / castle wall
+        ctx.fillStyle = '#111a33';
+        ctx.fillRect(0, floorY - 56, w, 56);
+        ctx.fillStyle = '#0d1429';
+        for (let x = w * 0.1; x < w * 0.92; x += w * 0.16) {
+          ctx.beginPath();
+          ctx.arc(x, floorY - 22, 22, Math.PI, 0);
+          ctx.lineTo(x + 22, floorY);
+          ctx.lineTo(x - 22, floorY);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Torches
+        const flame = Math.sin(now * 0.015) * 3;
+        for (const tx of [w * 0.06, w * 0.94]) {
+          ctx.fillStyle = '#78350f';
+          ctx.fillRect(tx - 2, floorY - 42, 4, 16);
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.arc(tx, floorY - 45 + flame * 0.3, 7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(tx, floorY - 44, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Courtyard stone floor
+        const fl = ctx.createLinearGradient(0, floorY, 0, h);
+        fl.addColorStop(0, '#222f4d');
+        fl.addColorStop(1, '#0c1222');
+        ctx.fillStyle = fl;
+        ctx.fillRect(0, floorY, w, h - floorY);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(0, floorY, w, 2);
       }
 
-      // Contrast vignette & floor shadow
-      const vig = ctx.createLinearGradient(0, 0, 0, this.h);
-      vig.addColorStop(0, 'rgba(7,10,20,0.22)');
-      vig.addColorStop(0.55, 'rgba(7,10,20,0.12)');
-      vig.addColorStop(1, 'rgba(7,10,20,0.68)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, this.w, this.h);
-
-      // Floating arcane motes
+      // Floating motes
+      const moteColor =
+        this.currentArenaId === 'volcanic_citadel'
+          ? '255, 140, 60'
+          : this.currentArenaId === 'enchanted_forest'
+          ? '110, 231, 183'
+          : '255, 224, 130';
       for (const m of this.motes) {
         m.y -= m.vy * (dt * 0.06);
         m.x += m.vx * (dt * 0.06);
         if (m.y < 0) m.y = 1;
         if (m.x < 0) m.x = 1;
         if (m.x > 1) m.x = 0;
-        ctx.fillStyle = `rgba(255, 224, 130, ${m.a})`;
+        ctx.fillStyle = `rgba(${moteColor}, ${m.a})`;
         ctx.beginPath();
-        ctx.arc(m.x * this.w, m.y * this.h, m.r, 0, Math.PI * 2);
+        ctx.arc(m.x * w, m.y * h, m.r, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    _drawFighter(side, fighter, now) {
+    // ==================== 4 POSED 2D HEROES ====================
+    _drawHero(side, fighter, now) {
       const ctx = this.ctx;
       const theme = HERO_THEMES[fighter.hero] || HERO_THEMES.arthur;
       const dir = side === 'left' ? 1 : -1;
       const anchor = this._anchor(side);
-      const scale = Math.min(this.w / 760, this.h / 340);
-      const size = Math.max(42, Math.min(78, 66 * scale));
+      const s = Math.max(0.55, Math.min(this.w / 760, this.h / 340));
 
+      // Pose parameters
+      const st = fighter.state;
+      let lean = 0;
+      let bodyY = Math.sin(now * 0.004 + (side === 'left' ? 0 : 2)) * 2.5 * s;
       let ox = 0;
-      let oy = Math.sin(now * 0.004 + (side === 'left' ? 0 : 2)) * 3;
+      let armAngle = 0.15;
+      let legSpread = 9 * s;
       let alpha = 1;
 
-      if (fighter.state === 'cast') {
-        ox = dir * 16 * scale;
-        oy -= 4;
-      } else if (fighter.state === 'hit') {
-        ox = -dir * 12 * scale;
-      } else if (fighter.state === 'ko') {
-        oy += size * 0.35;
-        alpha = 0.45;
+      if (st === 'cast') {
+        ox = 14 * s;
+        lean = 0.22;
+        armAngle = -1.25; // thrust weapon forward
+        legSpread = 14 * s;
+      } else if (st === 'block') {
+        ox = -6 * s;
+        lean = -0.14;
+        bodyY += 5 * s; // crouch guard stance
+        armAngle = -0.55;
+        legSpread = 13 * s;
+      } else if (st === 'hit') {
+        ox = -14 * s;
+        lean = -0.28;
+        armAngle = 0.65;
+      } else if (st === 'ko') {
+        bodyY += 32 * s;
+        lean = -1.25;
+        alpha = 0.55;
+      } else if (st === 'victory') {
+        bodyY -= Math.abs(Math.sin(now * 0.009)) * 8 * s;
+        armAngle = -2.3; // weapon raised high
       }
-
-      const cx = anchor.x + ox;
-      const cy = anchor.y + oy;
-
-      ctx.save();
-      ctx.globalAlpha = alpha;
 
       // Floor rune aura
       ctx.save();
       ctx.translate(anchor.x, anchor.floorY + 2);
-      ctx.scale(1, 0.32);
+      ctx.scale(1, 0.30);
       const runeColor = fighter.hot ? '#fbbf24' : theme.primary;
-      const auraR = size * (fighter.hot ? 0.95 : 0.75);
+      const auraR = (fighter.hot ? 46 : 36) * s;
       const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, auraR);
       grad.addColorStop(0, runeColor);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -312,108 +417,177 @@
       ctx.beginPath();
       ctx.arc(0, 0, auraR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = runeColor;
-      ctx.lineWidth = fighter.hot ? 3 : 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, auraR * 0.75, 0, Math.PI * 2);
-      ctx.stroke();
       ctx.restore();
 
-      // Stylized 2D cape/body silhouette
-      ctx.fillStyle = theme.robe;
+      // Draw articulated hero in local space (facing right, mirrored if side === 'right')
+      ctx.save();
+      ctx.translate(anchor.x + ox * dir, anchor.floorY + bodyY);
+      ctx.scale(dir, 1);
+      ctx.rotate(lean);
+      ctx.globalAlpha = alpha;
+
+      // Legs
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 6 * s;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(cx - size * 0.38, cy + size * 0.58);
-      ctx.lineTo(cx + size * 0.38, cy + size * 0.58);
-      ctx.lineTo(cx + size * 0.22, cy + size * 0.05);
-      ctx.lineTo(cx - size * 0.22, cy + size * 0.05);
+      ctx.moveTo(-4 * s, -22 * s);
+      ctx.lineTo(-legSpread, -2 * s);
+      ctx.moveTo(4 * s, -22 * s);
+      ctx.lineTo(legSpread, -2 * s);
+      ctx.stroke();
+
+      // Cloak / Torso
+      ctx.fillStyle = theme.robe;
+      ctx.strokeStyle = fighter.hot ? '#ffe07d' : theme.trim;
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.moveTo(-16 * s, -12 * s);
+      ctx.lineTo(14 * s, -14 * s);
+      ctx.lineTo(10 * s, -52 * s);
+      ctx.lineTo(-10 * s, -52 * s);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = theme.primary;
-      ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Hero portrait medallion (2D head/bust from assets/heroes/<hero>/portrait.png)
-      const r = size * 0.44;
-      ctx.save();
+      // Head
+      ctx.fillStyle = theme.skin;
       ctx.beginPath();
-      ctx.arc(cx, cy - size * 0.14, r, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
+      ctx.arc(0, -64 * s, 12 * s, 0, Math.PI * 2);
+      ctx.fill();
 
-      const pImg = this.portraits[fighter.hero];
-      if (pImg && pImg.complete && pImg.naturalWidth > 0) {
-        if (side === 'right') {
-          ctx.translate(cx, cy - size * 0.14);
-          ctx.scale(-1, 1);
-          ctx.drawImage(pImg, -r, -r, r * 2, r * 2);
-        } else {
-          ctx.drawImage(pImg, cx - r, cy - size * 0.14 - r, r * 2, r * 2);
-        }
+      // Eyes
+      ctx.fillStyle = fighter.hero === 'morgana' ? '#f43f5e' : '#0f172a';
+      ctx.beginPath();
+      ctx.arc(4 * s, -65 * s, 1.8 * s, 0, Math.PI * 2);
+      ctx.arc(9 * s, -65 * s, 1.8 * s, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Hero-specific headgear / hair
+      if (fighter.hero === 'arthur') {
+        // Golden crown + blonde hair
+        ctx.fillStyle = theme.hair;
+        ctx.beginPath();
+        ctx.arc(-2 * s, -68 * s, 12 * s, Math.PI * 0.9, Math.PI * 2.05);
+        ctx.fill();
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(-9 * s, -74 * s);
+        ctx.lineTo(-6 * s, -83 * s);
+        ctx.lineTo(0, -76 * s);
+        ctx.lineTo(6 * s, -83 * s);
+        ctx.lineTo(9 * s, -74 * s);
+        ctx.closePath();
+        ctx.fill();
+      } else if (fighter.hero === 'sylvana') {
+        // Emerald hood + pointed ear + quiver
+        ctx.fillStyle = '#065f46';
+        ctx.beginPath();
+        ctx.arc(-3 * s, -66 * s, 13.5 * s, Math.PI * 0.75, Math.PI * 1.95);
+        ctx.fill();
+        ctx.fillStyle = theme.hair;
+        ctx.fillRect(-10 * s, -66 * s, 5 * s, 14 * s);
+      } else if (fighter.hero === 'magnus') {
+        // Fiery hair + beard
+        ctx.fillStyle = theme.hair;
+        ctx.beginPath();
+        ctx.arc(-2 * s, -68 * s, 12.5 * s, Math.PI * 0.85, Math.PI * 2.05);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-4 * s, -56 * s);
+        ctx.lineTo(8 * s, -56 * s);
+        ctx.lineTo(3 * s, -45 * s);
+        ctx.closePath();
+        ctx.fill();
+      } else if (fighter.hero === 'morgana') {
+        // Dark horned diadem
+        ctx.fillStyle = '#1e1b4b';
+        ctx.beginPath();
+        ctx.arc(-1 * s, -66 * s, 13 * s, Math.PI * 0.8, Math.PI * 2.0);
+        ctx.fill();
+        ctx.fillStyle = '#c44dff';
+        ctx.beginPath();
+        ctx.moveTo(-8 * s, -73 * s);
+        ctx.lineTo(-14 * s, -87 * s);
+        ctx.lineTo(-2 * s, -76 * s);
+        ctx.moveTo(4 * s, -75 * s);
+        ctx.lineTo(12 * s, -87 * s);
+        ctx.lineTo(9 * s, -72 * s);
+        ctx.fill();
+      }
+
+      // Weapon Arm & Weapon
+      ctx.save();
+      ctx.translate(6 * s, -44 * s);
+      ctx.rotate(armAngle);
+      ctx.strokeStyle = theme.robe;
+      ctx.lineWidth = 6 * s;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, 18 * s);
+      ctx.stroke();
+
+      // Weapon at hand (0, 18*s)
+      ctx.translate(0, 18 * s);
+      if (fighter.hero === 'sylvana') {
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 3 * s;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18 * s, -Math.PI * 0.42, Math.PI * 0.42);
+        ctx.stroke();
+        ctx.strokeStyle = '#a7f3d0';
+        ctx.lineWidth = 1.2 * s;
+        ctx.beginPath();
+        ctx.moveTo(4 * s, -16 * s);
+        ctx.lineTo(st === 'cast' ? -6 * s : 4 * s, 0);
+        ctx.lineTo(4 * s, 16 * s);
+        ctx.stroke();
+      } else if (fighter.hero === 'morgana') {
+        ctx.fillStyle = '#c44dff';
+        ctx.shadowColor = '#c44dff';
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(6 * s, 2 * s, 7 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(6 * s, 2 * s, 3 * s, 0, Math.PI * 2);
+        ctx.fill();
       } else {
-        ctx.fillStyle = theme.robe;
+        // Staff / Wand (Arthur & Magnus)
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 3 * s;
+        ctx.beginPath();
+        ctx.moveTo(0, -14 * s);
+        ctx.lineTo(0, 22 * s);
+        ctx.stroke();
+        ctx.fillStyle = theme.primary;
+        ctx.shadowColor = theme.primary;
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(0, 24 * s, 5.5 * s, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
 
-      // Medallion border (glows gold when 2/3 Guard Break hot!)
-      ctx.strokeStyle = fighter.hot ? '#ffe07d' : theme.secondary;
-      ctx.lineWidth = fighter.hot ? 3.5 : 2.5;
-      ctx.shadowColor = fighter.hot ? '#fbbf24' : theme.primary;
-      ctx.shadowBlur = fighter.hot ? 16 : 8;
-      ctx.beginPath();
-      ctx.arc(cx, cy - size * 0.14, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-
-      // Hit white flash
-      if (fighter.state === 'hit' && Math.floor(now / 60) % 2 === 0) {
+      // Hit flash
+      if (st === 'hit' && Math.floor(now / 60) % 2 === 0) {
         ctx.fillStyle = 'rgba(255,255,255,0.45)';
         ctx.beginPath();
-        ctx.arc(cx, cy - size * 0.14, r, 0, Math.PI * 2);
+        ctx.arc(0, -40 * s, 34 * s, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 2D Weapon
-      if (fighter.state !== 'ko') {
-        const wx = cx + dir * (r + 10 * scale);
-        const wy = cy + 4;
-        ctx.save();
-        ctx.translate(wx, wy);
-        ctx.rotate(dir * (fighter.state === 'cast' ? 0.55 : 0.18));
-        if (fighter.hero === 'sylvana') {
-          ctx.strokeStyle = '#d97706';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, 0, size * 0.34, -Math.PI * 0.42, Math.PI * 0.42, dir < 0);
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = '#cbd5e1';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(0, size * 0.35);
-          ctx.lineTo(0, -size * 0.32);
-          ctx.stroke();
-          ctx.fillStyle = theme.primary;
-          ctx.shadowColor = theme.primary;
-          ctx.shadowBlur = 10;
-          ctx.beginPath();
-          ctx.arc(0, -size * 0.36, 5 * scale, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // Arcane Shield when blocking
+      // Shield pose visual
       if (fighter.shieldTimer > 0) {
-        const sx = cx + dir * (r + 18 * scale);
         ctx.save();
         ctx.strokeStyle = '#7dd3fc';
         ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
         ctx.shadowColor = '#38bdf8';
         ctx.shadowBlur = 14;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 3 * s;
         ctx.beginPath();
-        ctx.ellipse(sx, cy, 10 * scale, size * 0.68, 0, 0, Math.PI * 2);
+        ctx.ellipse(26 * s, -40 * s, 9 * s, 38 * s, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
@@ -422,46 +596,9 @@
       ctx.restore();
     }
 
-    _drawSylvanaArrow(ctx, x, y, dir, scale, isGuardBreak) {
-      ctx.save();
-      ctx.translate(x, y);
-      if (dir < 0) ctx.scale(-1, 1);
-      const len = 56 * scale * (isGuardBreak ? 1.25 : 1);
-
-      // Flame aura
-      ctx.shadowColor = isGuardBreak ? '#ffe07d' : '#ff8a24';
-      ctx.shadowBlur = 12;
-      ctx.strokeStyle = isGuardBreak ? '#ffe07d' : '#8b5a2b';
-      ctx.lineWidth = 3 * scale;
-      ctx.beginPath();
-      ctx.moveTo(-len * 0.6, 0);
-      ctx.lineTo(len * 0.4, 0);
-      ctx.stroke();
-
-      // Crimson fletching
-      ctx.fillStyle = '#ef4444';
-      ctx.beginPath();
-      ctx.moveTo(-len * 0.6, 0);
-      ctx.lineTo(-len * 0.78, -6 * scale);
-      ctx.lineTo(-len * 0.5, 0);
-      ctx.lineTo(-len * 0.78, 6 * scale);
-      ctx.closePath();
-      ctx.fill();
-
-      // Glowing tip
-      ctx.fillStyle = isGuardBreak ? '#ffffff' : '#26e6b8';
-      ctx.beginPath();
-      ctx.moveTo(len * 0.52, 0);
-      ctx.lineTo(len * 0.32, -5 * scale);
-      ctx.lineTo(len * 0.32, 5 * scale);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
     _drawProjectiles(dt) {
       const ctx = this.ctx;
-      const scale = Math.max(0.55, Math.min(this.w / 760, this.h / 340));
+      const s = Math.max(0.55, Math.min(this.w / 760, this.h / 340));
 
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i];
@@ -469,15 +606,13 @@
         const t = Math.min(1, p.elapsed / p.duration);
         const theme = HERO_THEMES[p.hero] || HERO_THEMES.arthur;
 
-        // Sylvana arrow flies strictly horizontally (arc = 0); others have gentle arc
-        const arc = p.hero === 'sylvana' ? 0 : Math.sin(t * Math.PI) * -28 * scale;
+        const arc = p.hero === 'sylvana' ? 0 : Math.sin(t * Math.PI) * -28 * s;
         const nx = p.sx + (p.ex - p.sx) * t;
         const ny = p.sy + (p.ey - p.sy) * t + arc;
         const ang = Math.atan2(ny - p.y, nx - p.x);
         p.x = nx;
         p.y = ny;
 
-        // Wake particles
         if (Math.random() < 0.75) {
           this.particles.push({
             x: p.x - p.dir * 8,
@@ -491,30 +626,47 @@
           });
         }
 
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(ang);
+        const mul = p.isGuardBreak ? 1.28 : 1;
+        ctx.shadowColor = p.isGuardBreak ? '#ffe07d' : theme.primary;
+        ctx.shadowBlur = 14;
+
         if (p.hero === 'sylvana') {
-          this._drawSylvanaArrow(ctx, p.x, p.y, p.dir, scale, p.isGuardBreak);
+          const len = 48 * s * mul;
+          ctx.strokeStyle = p.isGuardBreak ? '#ffe07d' : '#a16207';
+          ctx.lineWidth = 3 * s;
+          ctx.beginPath();
+          ctx.moveTo(-len * 0.6, 0);
+          ctx.lineTo(len * 0.4, 0);
+          ctx.stroke();
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.moveTo(-len * 0.6, 0);
+          ctx.lineTo(-len * 0.8, -5 * s);
+          ctx.lineTo(-len * 0.8, 5 * s);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = p.isGuardBreak ? '#ffffff' : '#26e6b8';
+          ctx.beginPath();
+          ctx.moveTo(len * 0.52, 0);
+          ctx.lineTo(len * 0.32, -5 * s);
+          ctx.lineTo(len * 0.32, 5 * s);
+          ctx.closePath();
+          ctx.fill();
         } else {
-          const img = this.projSprites[p.hero];
-          const drawLen = 96 * scale * (p.isGuardBreak ? 1.28 : 1);
-          ctx.save();
-          ctx.translate(p.x, p.y);
-          ctx.rotate(ang);
-          ctx.globalCompositeOperation = 'lighter';
-          if (p.isGuardBreak) {
-            ctx.shadowColor = '#ffe07d';
-            ctx.shadowBlur = 18;
-          }
-          if (img && img.complete && img.naturalWidth > 0) {
-            const aspect = img.naturalHeight / img.naturalWidth;
-            ctx.drawImage(img, -drawLen * 0.78, -(drawLen * aspect) * 0.5, drawLen, drawLen * aspect);
-          } else {
-            ctx.fillStyle = p.isGuardBreak ? '#ffe07d' : theme.primary;
-            ctx.beginPath();
-            ctx.arc(0, 0, 10 * scale, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.restore();
+          // Glowing energy bolt / orb
+          ctx.fillStyle = p.isGuardBreak ? '#ffe07d' : theme.primary;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 18 * s * mul, 7 * s * mul, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.ellipse(4 * s, 0, 8 * s * mul, 3.5 * s * mul, 0, 0, Math.PI * 2);
+          ctx.fill();
         }
+        ctx.restore();
 
         if (t >= 1) {
           this.projectiles.splice(i, 1);
@@ -597,7 +749,7 @@
       for (const f of [this.left, this.right]) {
         if (f.timer > 0) {
           f.timer -= dt;
-          if (f.timer <= 0 && f.state !== 'ko') f.state = 'idle';
+          if (f.timer <= 0 && f.state !== 'ko' && f.state !== 'victory') f.state = 'idle';
         }
         if (f.shieldTimer > 0) f.shieldTimer -= dt;
       }
@@ -609,9 +761,9 @@
         this.shake *= 0.85;
       }
 
-      this._drawBackground(dt);
-      this._drawFighter('left', this.left, now);
-      this._drawFighter('right', this.right, now);
+      this._drawArena(dt, now);
+      this._drawHero('left', this.left, now);
+      this._drawHero('right', this.right, now);
       this._drawProjectiles(dt);
       this._drawEffects(dt);
       ctx.restore();

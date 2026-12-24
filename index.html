@@ -173,11 +173,11 @@
       font-weight: 700;
       cursor: pointer;
     }
-    .hero-chip img {
-      width: 24px;
-      height: 24px;
+    .hero-chip .dot {
+      width: 10px;
+      height: 10px;
       border-radius: 50%;
-      object-fit: cover;
+      display: inline-block;
     }
     .hero-chip.active {
       border-color: #fbbf24;
@@ -299,16 +299,16 @@
       <div id="lobby-status" class="lobby-status">Initializing...</div>
       <div class="hero-row">
         <button class="hero-chip active" data-hero="arthur">
-          <img src="assets/heroes/arthur/portrait.png" alt="Arthur" /> ARTHUR
+          <span class="dot" style="background:#38b6ff"></span> ARTHUR
         </button>
         <button class="hero-chip" data-hero="sylvana">
-          <img src="assets/heroes/sylvana/portrait.png" alt="Sylvana" /> SYLVANA
+          <span class="dot" style="background:#26e6b8"></span> SYLVANA
         </button>
         <button class="hero-chip" data-hero="magnus">
-          <img src="assets/heroes/magnus/portrait.png" alt="Magnus" /> MAGNUS
+          <span class="dot" style="background:#ff6a1a"></span> MAGNUS
         </button>
         <button class="hero-chip" data-hero="morgana">
-          <img src="assets/heroes/morgana/portrait.png" alt="Morgana" /> MORGANA
+          <span class="dot" style="background:#c44dff"></span> MORGANA
         </button>
       </div>
       <button id="btn-start-match" class="primary-btn">START DUEL</button>
