@@ -198,43 +198,39 @@
     }
   }
 
-  // ==================== ROOM LOBBY ====================
+  // ==================== ROOM LOBBY (AUTO-HANDSHAKE) ====================
+  function ensurePlayer(id) {
+    if (!id) return null;
+    const isMe = id === window.F4TBridge.me.id;
+    if (!room.players[id]) {
+      room.players[id] = {
+        id,
+        hero: isMe ? room.myHero : 'morgana',
+        ready: isMe ? room.myReady : false,
+        seenViaMsg: false
+      };
+    }
+    return room.players[id];
+  }
+
   function syncPlayersFromParticipants() {
     const bridge = window.F4TBridge;
-    const activeIds = new Set(bridge.participants.map((p) => p.id));
+    const myId = (bridge.me && bridge.me.id) ? bridge.me.id : 'local-player';
 
+    // 1. Always ensure local player exists
+    const meEntry = ensurePlayer(myId);
+    if (meEntry) {
+      meEntry.hero = room.myHero;
+      meEntry.ready = room.myReady;
+    }
+    // Remove placeholder 'local-player' once real F4T id arrives
+    if (myId !== 'local-player' && room.players['local-player']) {
+      delete room.players['local-player'];
+    }
+
+    // 2. Add everyone from PARTICIPANT_LIST
     for (const p of bridge.participants) {
-      if (!room.players[p.id]) {
-        room.players[p.id] = {
-          id: p.id,
-          hero: p.id === bridge.me.id ? room.myHero : 'morgana',
-          ready: p.id === bridge.me.id ? room.myReady : false,
-          fromMsg: false
-        };
-      }
-    }
-
-    // Always keep local player in roster even if PARTICIPANT_LIST is delayed/empty
-    if (bridge.inF4T && bridge.me && bridge.me.id) {
-      if (!room.players[bridge.me.id]) {
-        room.players[bridge.me.id] = {
-          id: bridge.me.id,
-          hero: room.myHero,
-          ready: room.myReady,
-          fromMsg: true
-        };
-      }
-      room.players[bridge.me.id].hero = room.myHero;
-      room.players[bridge.me.id].ready = room.myReady;
-    }
-
-    // Only remove players that left PARTICIPANT_LIST (never remove local player or message-discovered peers when list is empty)
-    if (bridge.participants.length > 0) {
-      for (const id of Object.keys(room.players)) {
-        if (id !== bridge.me.id && !activeIds.has(id) && !room.players[id].fromMsg) {
-          delete room.players[id];
-        }
-      }
+      if (p && p.id) ensurePlayer(p.id);
     }
   }
 
@@ -279,7 +275,8 @@
       const item = document.createElement('div');
       item.className = `roster-item${p.ready ? ' is-ready' : ''}`;
       const crown = p.id === hostId ? '👑 ' : `#${idx + 1} `;
-      item.innerHTML = `<span>${crown}${nameHtml(p.id)}</span><span class="roster-tag">[${p.hero.toUpperCase()}] ${p.ready ? 'READY ✓' : 'WAIT'}</span>`;
+      const youTag = p.id === bridge.me.id ? ' (YOU)' : '';
+      item.innerHTML = `<span>${crown}${nameHtml(p.id)}${youTag}</span><span class="roster-tag">[${p.hero.toUpperCase()}] ${p.ready ? 'READY ✓' : 'WAIT'}</span>`;
       rosterEl.appendChild(item);
     });
 
@@ -832,6 +829,13 @@
       $('btn-mute').textContent = audio.muted ? 'SFX: OFF' : 'SFX: ON';
     };
 
+    bridge.on('me', () => {
+      if (room.phase === 'LOBBY') {
+        renderLobby();
+        sendMyProfile();
+      }
+    });
+
     bridge.on('ready', () => {
       renderLobby();
       sendMyProfile();
@@ -839,6 +843,12 @@
 
     bridge.on('participants', () => {
       if (room.phase === 'LOBBY') {
+        const activeIds = new Set(bridge.participants.map((p) => p.id));
+        if (activeIds.size > 0) {
+          for (const id of Object.keys(room.players)) {
+            if (id !== bridge.me.id && !activeIds.has(id)) delete room.players[id];
+          }
+        }
         renderLobby();
         sendMyProfile();
       } else if (room.phase === 'MATCH' && isHost()) {
@@ -860,11 +870,18 @@
       if (!data || typeof data !== 'object') return;
 
       if (data.type === 'PLAYER_UPDATE') {
-        if (!room.players[from]) room.players[from] = { id: from, hero: 'morgana', ready: false, fromMsg: true };
-        room.players[from].fromMsg = true;
-        if (data.hero) room.players[from].hero = data.hero;
-        if (typeof data.ready === 'boolean') room.players[from].ready = data.ready;
+        const isNewPeer = !room.players[from] || !room.players[from].seenViaMsg;
+        const peer = ensurePlayer(from);
+        if (peer) {
+          peer.seenViaMsg = true;
+          if (data.hero) peer.hero = data.hero;
+          if (typeof data.ready === 'boolean') peer.ready = data.ready;
+        }
         if (room.phase === 'LOBBY') renderLobby();
+        // Auto-reply once so both peers always discover each other's state
+        if (isNewPeer && from !== bridge.me.id) {
+          bridge.send(from, { type: 'PLAYER_UPDATE', hero: room.myHero, ready: room.myReady }, 'TCP');
+        }
       } else if (data.type === 'COUNTDOWN' && !isHost()) {
         $('lobby-status').textContent = `Starting in ${data.step}...`;
       } else if (data.type === 'MATCH_START' && !isHost()) {
