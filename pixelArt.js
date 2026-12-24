@@ -49,6 +49,18 @@
       this.left = { hero: 'arthur', state: 'idle', timer: 0, shieldTimer: 0, hot: false };
       this.right = { hero: 'morgana', state: 'idle', timer: 0, shieldTimer: 0, hot: false };
 
+      this.heroSprites = {};
+      this.heroEndSprites = {};
+      Object.keys(HERO_THEMES).forEach((hid) => {
+        const img = new Image();
+        img.src = `sprites/${hid}.png`;
+        this.heroSprites[hid] = img;
+
+        const endImg = new Image();
+        endImg.src = `sprites/${hid}_end.png`;
+        this.heroEndSprites[hid] = endImg;
+      });
+
       this.projectiles = [];
       this.portals = [];
       this.particles = [];
@@ -363,7 +375,7 @@
       }
     }
 
-    // ==================== 4 POSED 2D HEROES ====================
+    // ==================== 4 POSED 2D HEROES (PNG SPRITE SHEETS) ====================
     _drawHero(side, fighter, now) {
       const ctx = this.ctx;
       const theme = HERO_THEMES[fighter.hero] || HERO_THEMES.arthur;
@@ -371,37 +383,23 @@
       const anchor = this._anchor(side);
       const s = Math.max(0.55, Math.min(this.w / 760, this.h / 340));
 
-      // Pose parameters
       const st = fighter.state;
-      let lean = 0;
-      let bodyY = Math.sin(now * 0.004 + (side === 'left' ? 0 : 2)) * 2.5 * s;
       let ox = 0;
-      let armAngle = 0.15;
-      let legSpread = 9 * s;
+      let bodyY = Math.sin(now * 0.004 + (side === 'left' ? 0 : 2)) * 2.5 * s;
+      let lean = 0;
       let alpha = 1;
 
       if (st === 'cast') {
         ox = 14 * s;
-        lean = 0.22;
-        armAngle = -1.25; // thrust weapon forward
-        legSpread = 14 * s;
       } else if (st === 'block') {
         ox = -6 * s;
-        lean = -0.14;
-        bodyY += 5 * s; // crouch guard stance
-        armAngle = -0.55;
-        legSpread = 13 * s;
       } else if (st === 'hit') {
-        ox = -14 * s;
-        lean = -0.28;
-        armAngle = 0.65;
+        ox = -12 * s;
       } else if (st === 'ko') {
-        bodyY += 32 * s;
-        lean = -1.25;
-        alpha = 0.55;
+        bodyY = 0;
+        alpha = 0.92;
       } else if (st === 'victory') {
-        bodyY -= Math.abs(Math.sin(now * 0.009)) * 8 * s;
-        armAngle = -2.3; // weapon raised high
+        bodyY = -Math.abs(Math.sin(now * 0.008)) * 5 * s;
       }
 
       // Floor rune aura
@@ -409,7 +407,7 @@
       ctx.translate(anchor.x, anchor.floorY + 2);
       ctx.scale(1, 0.30);
       const runeColor = fighter.hot ? '#fbbf24' : theme.primary;
-      const auraR = (fighter.hot ? 46 : 36) * s;
+      const auraR = (fighter.hot ? 54 : 42) * s;
       const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, auraR);
       grad.addColorStop(0, runeColor);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -419,175 +417,82 @@
       ctx.fill();
       ctx.restore();
 
-      // Draw articulated hero in local space (facing right, mirrored if side === 'right')
       ctx.save();
       ctx.translate(anchor.x + ox * dir, anchor.floorY + bodyY);
       ctx.scale(dir, 1);
       ctx.rotate(lean);
       ctx.globalAlpha = alpha;
 
-      // Legs
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 6 * s;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-4 * s, -22 * s);
-      ctx.lineTo(-legSpread, -2 * s);
-      ctx.moveTo(4 * s, -22 * s);
-      ctx.lineTo(legSpread, -2 * s);
-      ctx.stroke();
+      const useEndSheet = st === 'victory' || st === 'ko';
+      const endImg = this.heroEndSprites[fighter.hero];
+      const img = this.heroSprites[fighter.hero];
+      const drawSize = 128 * s;
 
-      // Cloak / Torso
-      ctx.fillStyle = theme.robe;
-      ctx.strokeStyle = fighter.hot ? '#ffe07d' : theme.trim;
-      ctx.lineWidth = 2 * s;
-      ctx.beginPath();
-      ctx.moveTo(-16 * s, -12 * s);
-      ctx.lineTo(14 * s, -14 * s);
-      ctx.lineTo(10 * s, -52 * s);
-      ctx.lineTo(-10 * s, -52 * s);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      if (useEndSheet && endImg && endImg.complete && endImg.naturalWidth > 0) {
+        const halfW = endImg.naturalWidth / 2;
+        const qx = st === 'ko' ? halfW : 0;
+        if (st === 'victory') {
+          ctx.shadowColor = '#fde047';
+          ctx.shadowBlur = 16;
+        }
+        ctx.drawImage(
+          endImg,
+          qx, 0, halfW, endImg.naturalHeight,
+          -drawSize * 0.5, -drawSize + 8 * s, drawSize, drawSize
+        );
+        ctx.shadowBlur = 0;
+      } else if (img && img.complete && img.naturalWidth > 0) {
+        const halfW = img.naturalWidth / 2;
+        const halfH = img.naturalHeight / 2;
+        let qx = 0;
+        let qy = 0;
+        if (st === 'cast') {
+          qx = halfW; qy = 0;
+        } else if (st === 'block') {
+          qx = 0; qy = halfH;
+        } else if (st === 'hit' || st === 'ko') {
+          qx = halfW; qy = halfH;
+        }
 
-      // Head
-      ctx.fillStyle = theme.skin;
-      ctx.beginPath();
-      ctx.arc(0, -64 * s, 12 * s, 0, Math.PI * 2);
-      ctx.fill();
+        if (fighter.hot) {
+          ctx.shadowColor = '#fbbf24';
+          ctx.shadowBlur = 16;
+        } else if (st === 'victory') {
+          ctx.shadowColor = '#fde047';
+          ctx.shadowBlur = 14;
+        }
 
-      // Eyes
-      ctx.fillStyle = fighter.hero === 'morgana' ? '#f43f5e' : '#0f172a';
-      ctx.beginPath();
-      ctx.arc(4 * s, -65 * s, 1.8 * s, 0, Math.PI * 2);
-      ctx.arc(9 * s, -65 * s, 1.8 * s, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.drawImage(
+          img,
+          qx, qy, halfW, halfH,
+          -drawSize * 0.5, -drawSize + 8 * s, drawSize, drawSize
+        );
+        ctx.shadowBlur = 0;
 
-      // Hero-specific headgear / hair
-      if (fighter.hero === 'arthur') {
-        // Golden crown + blonde hair
-        ctx.fillStyle = theme.hair;
-        ctx.beginPath();
-        ctx.arc(-2 * s, -68 * s, 12 * s, Math.PI * 0.9, Math.PI * 2.05);
-        ctx.fill();
-        ctx.fillStyle = '#fbbf24';
-        ctx.beginPath();
-        ctx.moveTo(-9 * s, -74 * s);
-        ctx.lineTo(-6 * s, -83 * s);
-        ctx.lineTo(0, -76 * s);
-        ctx.lineTo(6 * s, -83 * s);
-        ctx.lineTo(9 * s, -74 * s);
-        ctx.closePath();
-        ctx.fill();
-      } else if (fighter.hero === 'sylvana') {
-        // Emerald hood + pointed ear + quiver
-        ctx.fillStyle = '#065f46';
-        ctx.beginPath();
-        ctx.arc(-3 * s, -66 * s, 13.5 * s, Math.PI * 0.75, Math.PI * 1.95);
-        ctx.fill();
-        ctx.fillStyle = theme.hair;
-        ctx.fillRect(-10 * s, -66 * s, 5 * s, 14 * s);
-      } else if (fighter.hero === 'magnus') {
-        // Fiery hair + beard
-        ctx.fillStyle = theme.hair;
-        ctx.beginPath();
-        ctx.arc(-2 * s, -68 * s, 12.5 * s, Math.PI * 0.85, Math.PI * 2.05);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(-4 * s, -56 * s);
-        ctx.lineTo(8 * s, -56 * s);
-        ctx.lineTo(3 * s, -45 * s);
-        ctx.closePath();
-        ctx.fill();
-      } else if (fighter.hero === 'morgana') {
-        // Dark horned diadem
-        ctx.fillStyle = '#1e1b4b';
-        ctx.beginPath();
-        ctx.arc(-1 * s, -66 * s, 13 * s, Math.PI * 0.8, Math.PI * 2.0);
-        ctx.fill();
-        ctx.fillStyle = '#c44dff';
-        ctx.beginPath();
-        ctx.moveTo(-8 * s, -73 * s);
-        ctx.lineTo(-14 * s, -87 * s);
-        ctx.lineTo(-2 * s, -76 * s);
-        ctx.moveTo(4 * s, -75 * s);
-        ctx.lineTo(12 * s, -87 * s);
-        ctx.lineTo(9 * s, -72 * s);
-        ctx.fill();
-      }
-
-      // Weapon Arm & Weapon
-      ctx.save();
-      ctx.translate(6 * s, -44 * s);
-      ctx.rotate(armAngle);
-      ctx.strokeStyle = theme.robe;
-      ctx.lineWidth = 6 * s;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, 18 * s);
-      ctx.stroke();
-
-      // Weapon at hand (0, 18*s)
-      ctx.translate(0, 18 * s);
-      if (fighter.hero === 'sylvana') {
-        ctx.strokeStyle = '#d97706';
-        ctx.lineWidth = 3 * s;
-        ctx.beginPath();
-        ctx.arc(0, 0, 18 * s, -Math.PI * 0.42, Math.PI * 0.42);
-        ctx.stroke();
-        ctx.strokeStyle = '#a7f3d0';
-        ctx.lineWidth = 1.2 * s;
-        ctx.beginPath();
-        ctx.moveTo(4 * s, -16 * s);
-        ctx.lineTo(st === 'cast' ? -6 * s : 4 * s, 0);
-        ctx.lineTo(4 * s, 16 * s);
-        ctx.stroke();
-      } else if (fighter.hero === 'morgana') {
-        ctx.fillStyle = '#c44dff';
-        ctx.shadowColor = '#c44dff';
-        ctx.shadowBlur = 12;
-        ctx.beginPath();
-        ctx.arc(6 * s, 2 * s, 7 * s, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(6 * s, 2 * s, 3 * s, 0, Math.PI * 2);
-        ctx.fill();
+        if (st === 'hit' && Math.floor(now / 60) % 2 === 0) {
+          ctx.fillStyle = 'rgba(255,255,255,0.38)';
+          ctx.beginPath();
+          ctx.arc(0, -drawSize * 0.45, drawSize * 0.34, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else {
-        // Staff / Wand (Arthur & Magnus)
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.lineWidth = 3 * s;
+        // Fallback silhouette while PNG loads
+        ctx.fillStyle = theme.robe;
         ctx.beginPath();
-        ctx.moveTo(0, -14 * s);
-        ctx.lineTo(0, 22 * s);
-        ctx.stroke();
-        ctx.fillStyle = theme.primary;
-        ctx.shadowColor = theme.primary;
-        ctx.shadowBlur = 12;
-        ctx.beginPath();
-        ctx.arc(0, 24 * s, 5.5 * s, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-
-      // Hit flash
-      if (st === 'hit' && Math.floor(now / 60) % 2 === 0) {
-        ctx.fillStyle = 'rgba(255,255,255,0.45)';
-        ctx.beginPath();
-        ctx.arc(0, -40 * s, 34 * s, 0, Math.PI * 2);
+        ctx.arc(0, -45 * s, 24 * s, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Shield pose visual
+      // Arcane shield overlay when blocking
       if (fighter.shieldTimer > 0) {
         ctx.save();
         ctx.strokeStyle = '#7dd3fc';
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
         ctx.shadowColor = '#38bdf8';
-        ctx.shadowBlur = 14;
+        ctx.shadowBlur = 16;
         ctx.lineWidth = 3 * s;
         ctx.beginPath();
-        ctx.ellipse(26 * s, -40 * s, 9 * s, 38 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(36 * s, -54 * s, 11 * s, 46 * s, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();

@@ -74,6 +74,7 @@
   let windupTimer = null;
   let speedTickTimer = null;
   let roundTimer = null;
+  let countdownTimer = null;
 
   const state = {
     mode: 'LOBBY',
@@ -81,6 +82,8 @@
     myHero: 'arthur',
     oppHero: 'morgana',
     oppId: 'bot',
+    myReady: false,
+    oppReady: false,
     arenaId: 'academy_courtyard',
     hp: { left: MAX_HP, right: MAX_HP },
     wins: { left: 0, right: 0 },
@@ -139,30 +142,98 @@
     }
   }
 
+  function renderReadyBadges() {
+    const myB = $('my-ready-badge');
+    const oppB = $('opp-ready-badge');
+    const btn = $('btn-start-match');
+
+    myB.textContent = state.myReady ? 'YOU: READY ✓' : 'YOU: NOT READY';
+    myB.classList.toggle('is-ready', state.myReady);
+
+    const oppLabel = state.oppId === 'bot' ? 'BOT' : 'OPP';
+    oppB.textContent = state.oppReady ? `${oppLabel}: READY ✓` : `${oppLabel}: NOT READY`;
+    oppB.classList.toggle('is-ready', state.oppReady);
+
+    btn.classList.toggle('is-ready', state.myReady);
+    btn.textContent = state.myReady ? 'CANCEL READY' : 'READY TO FIGHT';
+    btn.disabled = false;
+  }
+
+  function cancelCountdown() {
+    if (countdownTimer) {
+      clearInterval(countdownTimer);
+      countdownTimer = null;
+    }
+    $('countdown-text').textContent = 'VS';
+  }
+
+  function runCountdown(onDone) {
+    cancelCountdown();
+    let step = 3;
+    $('countdown-text').textContent = `${step}...`;
+    countdownTimer = setInterval(() => {
+      step--;
+      if (step > 0) {
+        $('countdown-text').textContent = `${step}...`;
+      } else if (step === 0) {
+        $('countdown-text').textContent = 'FIGHT!';
+      } else {
+        cancelCountdown();
+        if (onDone) onDone();
+      }
+    }, 550);
+  }
+
+  function toggleReady() {
+    if (state.mode !== 'LOBBY') return;
+    state.myReady = !state.myReady;
+    if (!state.myReady) cancelCountdown();
+
+    if (state.oppId === 'bot') {
+      state.oppReady = state.myReady;
+    }
+
+    renderReadyBadges();
+
+    if (window.F4TBridge.inF4T && state.oppId !== 'bot') {
+      window.F4TBridge.broadcast({
+        type: 'READY_STATE',
+        ready: state.myReady,
+        hero: state.myHero
+      }, 'TCP');
+    }
+
+    if (state.myReady && state.oppReady) {
+      if (state.offline || window.F4TBridge.isOwner()) {
+        if (window.F4TBridge.inF4T && state.oppId !== 'bot') {
+          window.F4TBridge.broadcast({ type: 'COUNTDOWN' }, 'TCP');
+        }
+        runCountdown(() => startMatch());
+      }
+    }
+  }
+
   function renderLobby() {
     const bridge = window.F4TBridge;
     const guests = bridge.participants.filter((p) => p.id !== bridge.me.id);
     const statusEl = $('lobby-status');
-    const startBtn = $('btn-start-match');
 
     if (!bridge.inF4T) {
-      statusEl.textContent = 'Offline Preview Mode (1:1 Original Mechanics vs Bot)';
-      startBtn.disabled = false;
-      startBtn.textContent = 'START BOT DUEL';
+      statusEl.textContent = 'Offline Preview Mode (Press READY TO FIGHT to start)';
+      state.oppId = 'bot';
+      renderReadyBadges();
       return;
     }
 
     if (guests.length === 0) {
-      statusEl.textContent = `Connected (${bridge.me.role}). Waiting for another player in the room...`;
-      startBtn.disabled = !bridge.isOwner();
-      startBtn.textContent = bridge.isOwner() ? 'PRACTICE VS BOT' : 'WAITING FOR OWNER...';
+      statusEl.textContent = `Connected (${bridge.me.role}). Practice vs Bot or wait for a player...`;
       state.oppId = 'bot';
+      state.oppReady = state.myReady;
     } else {
       state.oppId = guests[0].id;
-      statusEl.textContent = `Players in app: ${bridge.participants.length}. Opponent ready!`;
-      startBtn.disabled = !bridge.isOwner();
-      startBtn.textContent = bridge.isOwner() ? 'START 1v1 DUEL' : 'WAITING FOR OWNER...';
+      statusEl.textContent = `Players in app: ${bridge.participants.length}. Both press READY TO FIGHT!`;
     }
+    renderReadyBadges();
     renderProfileFrames();
   }
 
@@ -507,11 +578,14 @@
       };
     });
 
-    $('btn-start-match').onclick = startMatch;
+    $('btn-start-match').onclick = toggleReady;
     $('btn-rematch').onclick = () => {
       $('result-panel').classList.add('hidden');
       $('lobby-panel').classList.remove('hidden');
       state.mode = 'LOBBY';
+      state.myReady = false;
+      state.oppReady = false;
+      cancelCountdown();
       renderLobby();
     };
     $('btn-mute').onclick = () => {
@@ -531,6 +605,19 @@
       if (data.type === 'HERO') {
         state.oppHero = data.hero;
         arena.setHeroes(state.myHero, state.oppHero);
+      } else if (data.type === 'READY_STATE') {
+        state.oppId = from;
+        state.oppReady = !!data.ready;
+        if (data.hero) state.oppHero = data.hero;
+        arena.setHeroes(state.myHero, state.oppHero);
+        if (!state.oppReady) cancelCountdown();
+        renderReadyBadges();
+        if (bridge.isOwner() && state.myReady && state.oppReady) {
+          bridge.broadcast({ type: 'COUNTDOWN' }, 'TCP');
+          runCountdown(() => startMatch());
+        }
+      } else if (data.type === 'COUNTDOWN' && !bridge.isOwner()) {
+        runCountdown();
       } else if (data.type === 'START' && !bridge.isOwner()) {
         state.oppId = from;
         state.oppHero = data.ownerHero || 'arthur';
