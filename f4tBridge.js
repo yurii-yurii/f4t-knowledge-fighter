@@ -1,11 +1,22 @@
 // Free4Talk External App Bridge (window.postMessage protocol)
-// Falls back to local offline Bot mode when opened outside Free4Talk iframe.
+// Supports both https://www.free4talk.com and https://free4talk.com + offline fallback.
 (function () {
-  const PARENT_ORIGIN = 'https://www.free4talk.com';
+  const ALLOWED_ORIGINS = ['https://www.free4talk.com', 'https://free4talk.com'];
+
+  function detectParentOrigin() {
+    try {
+      if (document.referrer) {
+        const u = new URL(document.referrer);
+        if (ALLOWED_ORIGINS.includes(u.origin)) return u.origin;
+      }
+    } catch (e) {}
+    return 'https://www.free4talk.com';
+  }
 
   class F4TBridge {
     constructor() {
       this.inF4T = window.self !== window.top;
+      this.parentOrigin = detectParentOrigin();
       this.me = { id: 'local-player', role: 'OWNER' };
       this.participants = [{ id: 'local-player', role: 'OWNER' }];
       this.displayMode = 'NORMAL';
@@ -25,22 +36,28 @@
       for (const fn of list) fn(payload);
     }
 
+    _markReady(offline) {
+      if (this.ready) return;
+      this.ready = true;
+      this.emit('ready', { offline });
+    }
+
     _init() {
       if (!this.inF4T) {
         setTimeout(() => {
-          this.ready = true;
           this.emit('me', this.me);
           this.emit('participants', this.participants);
           this.emit('displayMode', this.displayMode);
-          this.emit('ready', { offline: true });
+          this._markReady(true);
         }, 50);
         return;
       }
 
       window.addEventListener('message', (event) => {
         if (event.source !== window.parent) return;
-        if (event.origin !== PARENT_ORIGIN) return;
+        if (!ALLOWED_ORIGINS.includes(event.origin)) return;
 
+        this.parentOrigin = event.origin;
         const msg = event.data;
         if (!msg || typeof msg !== 'object') return;
 
@@ -58,8 +75,7 @@
             this.emit('displayMode', this.displayMode);
             break;
           case 'READY':
-            this.ready = true;
-            this.emit('ready', { offline: false });
+            this._markReady(false);
             break;
           case 'MESSAGE':
             this.emit('message', { from: msg.from, data: msg.data });
@@ -67,7 +83,12 @@
         }
       });
 
-      window.parent.postMessage({ cmd: 'READY' }, PARENT_ORIGIN);
+      window.parent.postMessage({ cmd: 'READY' }, '*');
+
+      // Safety fallback so UI never stays stuck on "Initializing..."
+      setTimeout(() => {
+        if (!this.ready) this._markReady(false);
+      }, 2000);
     }
 
     send(toIds, data, protocol = 'TCP') {
@@ -76,7 +97,7 @@
       if (!to) return;
       window.parent.postMessage(
         { cmd: 'MESSAGE', protocol, to, data },
-        PARENT_ORIGIN
+        this.parentOrigin
       );
     }
 
@@ -94,7 +115,7 @@
     }
 
     profileUrl(type, id) {
-      return `${PARENT_ORIGIN}/external-app-client.html?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`;
+      return `${this.parentOrigin}/external-app-client.html?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`;
     }
   }
 
