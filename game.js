@@ -208,16 +208,33 @@
         room.players[p.id] = {
           id: p.id,
           hero: p.id === bridge.me.id ? room.myHero : 'morgana',
-          ready: p.id === bridge.me.id ? room.myReady : false
+          ready: p.id === bridge.me.id ? room.myReady : false,
+          fromMsg: false
         };
       }
     }
-    for (const id of Object.keys(room.players)) {
-      if (!activeIds.has(id)) delete room.players[id];
-    }
-    if (room.players[bridge.me.id]) {
+
+    // Always keep local player in roster even if PARTICIPANT_LIST is delayed/empty
+    if (bridge.inF4T && bridge.me && bridge.me.id) {
+      if (!room.players[bridge.me.id]) {
+        room.players[bridge.me.id] = {
+          id: bridge.me.id,
+          hero: room.myHero,
+          ready: room.myReady,
+          fromMsg: true
+        };
+      }
       room.players[bridge.me.id].hero = room.myHero;
       room.players[bridge.me.id].ready = room.myReady;
+    }
+
+    // Only remove players that left PARTICIPANT_LIST (never remove local player or message-discovered peers when list is empty)
+    if (bridge.participants.length > 0) {
+      for (const id of Object.keys(room.players)) {
+        if (id !== bridge.me.id && !activeIds.has(id) && !room.players[id].fromMsg) {
+          delete room.players[id];
+        }
+      }
     }
   }
 
@@ -289,12 +306,20 @@
   }
 
   function sendMyProfile() {
-    if (!window.F4TBridge.inF4T) return;
-    window.F4TBridge.broadcast({
+    const bridge = window.F4TBridge;
+    if (!bridge.inF4T) return;
+    const payload = {
       type: 'PLAYER_UPDATE',
       hero: room.myHero,
       ready: room.myReady
-    }, 'TCP');
+    };
+    const targets = new Set(bridge.participants.map((p) => p.id));
+    Object.keys(room.players).forEach((id) => targets.add(id));
+    targets.delete(bridge.me.id);
+    targets.delete('local-player');
+    if (targets.size > 0) {
+      bridge.send(Array.from(targets), payload, 'TCP');
+    }
   }
 
   function cancelCountdown() {
@@ -835,7 +860,8 @@
       if (!data || typeof data !== 'object') return;
 
       if (data.type === 'PLAYER_UPDATE') {
-        if (!room.players[from]) room.players[from] = { id: from, hero: 'morgana', ready: false };
+        if (!room.players[from]) room.players[from] = { id: from, hero: 'morgana', ready: false, fromMsg: true };
+        room.players[from].fromMsg = true;
         if (data.hero) room.players[from].hero = data.hero;
         if (typeof data.ready === 'boolean') room.players[from].ready = data.ready;
         if (room.phase === 'LOBBY') renderLobby();
