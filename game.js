@@ -84,6 +84,7 @@
     players: {},    // id -> { id, hero, ready }
     myHero: 'arthur',
     myReady: false,
+    hostId: null,   // Whoever clicks START becomes the active match/tournament host
     schedule: [],   // [{ aId, bId }]
     matchIndex: 0,
     standings: {}   // id -> { id, wins, losses, roundDiff }
@@ -107,8 +108,9 @@
     firstHit: null
   };
 
-  // Deterministic host election: OWNER if present, otherwise lowest participant ID
+  // Active host: whoever started the match, or OWNER, or lowest participant ID
   function getHostId() {
+    if (room.hostId) return room.hostId;
     const list = window.F4TBridge.participants || [];
     const owner = list.find((p) => p.role === 'OWNER');
     if (owner) return owner.id;
@@ -270,26 +272,28 @@
       statusEl.textContent = `${readyList.length} players ready — Round-Robin Tournament unlocked!`;
     }
 
+    // Dynamic scaling class based on player count
+    rosterEl.classList.remove('size-sm', 'size-xs');
+    if (list.length >= 5) rosterEl.classList.add('size-xs');
+    else if (list.length >= 3) rosterEl.classList.add('size-sm');
+
     rosterEl.innerHTML = '';
     list.forEach((p, idx) => {
       const item = document.createElement('div');
       item.className = `roster-item${p.ready ? ' is-ready' : ''}`;
-      const crown = p.id === hostId ? '👑 ' : `#${idx + 1} `;
+      const crown = p.id === hostId ? '👑' : `#${idx + 1}`;
       const youTag = p.id === bridge.me.id ? ' (YOU)' : '';
-      item.innerHTML = `<span>${crown}${nameHtml(p.id)}${youTag}</span><span class="roster-tag">[${p.hero.toUpperCase()}] ${p.ready ? 'READY ✓' : 'WAIT'}</span>`;
+      const shortHero = list.length >= 3 ? p.hero.slice(0, 3).toUpperCase() : p.hero.toUpperCase();
+      item.innerHTML = `<span class="roster-name"><span>${crown}</span>${nameHtml(p.id)}<span>${youTag}</span></span><span class="roster-tag">[${shortHero}] ${p.ready ? '✓' : '…'}</span>`;
       rosterEl.appendChild(item);
     });
 
-    // START button lights up as soon as >= 2 players are READY
+    // ANY player can press START once >= 2 players are READY
     const enoughReady = readyList.length >= 2;
-    if (enoughReady && isHost()) {
+    if (enoughReady) {
       startBtn.disabled = false;
       startBtn.classList.add('can-start');
       startBtn.textContent = readyList.length === 2 ? 'START 1v1 DUEL' : `START TOURNAMENT (${readyList.length})`;
-    } else if (enoughReady && !isHost()) {
-      startBtn.disabled = true;
-      startBtn.classList.add('can-start');
-      startBtn.textContent = 'WAITING HOST START...';
     } else {
       startBtn.disabled = true;
       startBtn.classList.remove('can-start');
@@ -380,6 +384,7 @@
 
     const payload = {
       type: 'MATCH_START',
+      hostId: room.hostId || window.F4TBridge.me.id,
       matchIndex: room.matchIndex,
       totalMatches: room.schedule.length,
       aId: pA.id,
@@ -397,7 +402,9 @@
 
   function applyMatchStart(data) {
     clearTimeout(nextMatchTimer);
+    cancelCountdown();
     room.phase = 'MATCH';
+    if (data.hostId) room.hostId = data.hostId;
     room.matchIndex = data.matchIndex;
     room.standings = data.standings || room.standings;
 
@@ -809,13 +816,20 @@
     };
 
     $('btn-start').onclick = () => {
-      if (!isHost() || room.phase !== 'LOBBY') return;
+      if (room.phase !== 'LOBBY' || countdownTimer) return;
+      const readyCount = Object.values(room.players).filter((p) => p.ready).length;
+      if (readyCount < 2) return;
+      room.hostId = bridge.me.id;
+      $('btn-start').disabled = true;
+      $('btn-start').textContent = 'STARTING...';
+      bridge.broadcast({ type: 'CLAIM_HOST', hostId: room.hostId }, 'TCP');
       beginMatchSequence();
     };
 
     $('btn-rematch').onclick = () => {
       if (!isHost()) return;
       room.phase = 'LOBBY';
+      room.hostId = null;
       room.myReady = false;
       Object.values(room.players).forEach((p) => (p.ready = false));
       $('result-panel').classList.add('hidden');
@@ -869,7 +883,10 @@
     bridge.on('message', ({ from, data }) => {
       if (!data || typeof data !== 'object') return;
 
-      if (data.type === 'PLAYER_UPDATE') {
+      if (data.type === 'CLAIM_HOST') {
+        room.hostId = data.hostId || from;
+        cancelCountdown();
+      } else if (data.type === 'PLAYER_UPDATE') {
         const isNewPeer = !room.players[from] || !room.players[from].seenViaMsg;
         const peer = ensurePlayer(from);
         if (peer) {
@@ -943,6 +960,7 @@
         showStandingsScreen(!data.hasMore);
       } else if (data.type === 'BACK_TO_LOBBY' && !isHost()) {
         room.phase = 'LOBBY';
+        room.hostId = null;
         room.myReady = false;
         Object.values(room.players).forEach((p) => (p.ready = false));
         $('result-panel').classList.add('hidden');
