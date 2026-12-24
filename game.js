@@ -337,6 +337,12 @@
     }
 
     if (room.phase === 'LOBBY' && arena) {
+      arena.left.state = 'idle';
+      arena.right.state = 'idle';
+      arena.left.timer = 0;
+      arena.right.timer = 0;
+      arena.left.shieldTimer = 0;
+      arena.right.shieldTimer = 0;
       const opp = list.find((p) => p.id !== bridge.me.id);
       arena.setHeroes(room.myHero, opp ? safeHero(opp.hero) : 'morgana');
     }
@@ -480,6 +486,7 @@
     match.qStartAt = Date.now();
     match.answered = { A: false, B: false };
     match.firstHit = null;
+    match.myPickedIdx = -1;
 
     const card = $('duel-panel');
     card.classList.remove('state-incoming', 'state-guardbreak');
@@ -535,6 +542,7 @@
     if (match.answered[match.mySlot]) return;
 
     const elapsed = Date.now() - match.qStartAt;
+    match.myPickedIdx = idx;
     document.querySelectorAll('.opt-btn').forEach((b) => (b.disabled = true));
 
     if (!isHost()) {
@@ -572,13 +580,17 @@
     if (!isCorrect) {
       match.streak[slot] = 0;
       updateHUD();
-      window.F4TBridge.broadcast({
-        type: 'EVT',
-        kind: 'WRONG',
-        wrongSlot: slot,
-        idx,
-        streak: match.streak
-      }, 'TCP');
+      // Send wrong feedback privately only to the player who missed (never leak idx to opponent)
+      const wrongPlayerId = slot === 'A' ? match.aId : match.bId;
+      if (wrongPlayerId && wrongPlayerId !== window.F4TBridge.me.id) {
+        window.F4TBridge.send(wrongPlayerId, {
+          type: 'EVT',
+          kind: 'WRONG',
+          wrongSlot: slot,
+          idx,
+          streak: match.streak
+        }, 'TCP');
+      }
       if (slot === match.mySlot && !match.firstHit) {
         $('duel-status').textContent = '❌ Wrong! Waiting for opponent...';
       }
@@ -600,14 +612,14 @@
 
       launchAttack(slot, isGuardBreak);
 
+      // NEVER send correctIdx in CAST while the opponent can still answer to block!
       window.F4TBridge.broadcast({
         type: 'EVT',
         kind: 'CAST',
         casterSlot: slot,
         rawDmg,
         isGuardBreak,
-        streak: match.streak,
-        correctIdx: match.currentQ.c
+        streak: match.streak
       }, 'TCP');
 
       if (match.mySlot !== 'SPEC' && slot !== match.mySlot && !match.answered[match.mySlot]) {
@@ -708,6 +720,15 @@
 
   function finishQuestionCycle() {
     if (room.phase !== 'MATCH') return;
+    if (isHost() && match.currentQ) {
+      // Reveal correct answer only AFTER the flight/block window has closed
+      document.querySelectorAll('.opt-btn').forEach((b) => (b.disabled = true));
+      window.F4TBridge.broadcast({
+        type: 'EVT',
+        kind: 'REVEAL',
+        correctIdx: match.currentQ.c
+      }, 'TCP');
+    }
     if (match.hp.A <= 0 || match.hp.B <= 0) {
       const roundWinner = match.hp.A > 0 ? 'A' : 'B';
       if (isHost()) resolveRoundEnd(roundWinner);
@@ -811,6 +832,40 @@
     });
   }
 
+  function resetToLobbyView() {
+    clearQuestionTimers();
+    clearInterval(roundTimer);
+    cancelCountdown();
+    room.phase = 'LOBBY';
+    room.hostId = null;
+    room.myReady = false;
+    Object.values(room.players).forEach((p) => (p.ready = false));
+
+    match.hp = { A: MAX_HP, B: MAX_HP };
+    match.wins = { A: 0, B: 0 };
+    match.streak = { A: 0, B: 0 };
+    match.round = 1;
+    match.roundTimeLeft = ROUND_DURATION_SEC;
+
+    if (arena) {
+      arena.left.state = 'idle';
+      arena.right.state = 'idle';
+      arena.left.timer = 0;
+      arena.right.timer = 0;
+      arena.left.shieldTimer = 0;
+      arena.right.shieldTimer = 0;
+      arena.setBreakerHot('left', false);
+      arena.setBreakerHot('right', false);
+    }
+
+    $('result-panel').classList.add('hidden');
+    $('duel-panel').classList.add('hidden');
+    $('stage-badge').classList.add('hidden');
+    $('lobby-panel').classList.remove('hidden');
+    updateHUD();
+    renderLobby();
+  }
+
   // ==================== INIT & F4T ROUTING ====================
   function init() {
     arena = new window.PixelArena($('arena-canvas'));
@@ -846,14 +901,8 @@
 
     $('btn-rematch').onclick = () => {
       if (!isHost()) return;
-      room.phase = 'LOBBY';
-      room.hostId = null;
-      room.myReady = false;
-      Object.values(room.players).forEach((p) => (p.ready = false));
-      $('result-panel').classList.add('hidden');
-      $('lobby-panel').classList.remove('hidden');
-      renderLobby();
       bridge.broadcast({ type: 'BACK_TO_LOBBY' }, 'TCP');
+      resetToLobbyView();
     };
 
     $('btn-mute').onclick = () => {
@@ -964,16 +1013,25 @@
             updateHUD();
           }
           launchAttack(data.casterSlot, !!data.isGuardBreak);
-          const btns = document.querySelectorAll('.opt-btn');
-          btns.forEach((b) => b.classList.remove('selected'));
-          const cIdx = clampInt(data.correctIdx, -1, btns.length - 1, -1);
-          if (cIdx >= 0 && btns[cIdx]) btns[cIdx].classList.add('correct');
+          // Only highlight our OWN picked button green if we were the caster; never reveal opponent's answer!
+          if (data.casterSlot === match.mySlot && match.myPickedIdx >= 0) {
+            const btns = document.querySelectorAll('.opt-btn');
+            if (btns[match.myPickedIdx]) {
+              btns[match.myPickedIdx].classList.remove('selected');
+              btns[match.myPickedIdx].classList.add('correct');
+            }
+          }
           if (match.mySlot !== 'SPEC' && data.casterSlot !== match.mySlot && !match.answered[match.mySlot]) {
             $('duel-panel').classList.add('state-incoming');
             $('duel-status').textContent = data.isGuardBreak
               ? '💥 INCOMING GUARD BREAK! UNBLOCKABLE!'
               : '🛡️ INCOMING SPELL! ANSWER NOW TO BLOCK!';
           }
+        } else if (data.kind === 'REVEAL') {
+          const btns = document.querySelectorAll('.opt-btn');
+          btns.forEach((b) => { b.disabled = true; b.classList.remove('selected'); });
+          const cIdx = clampInt(data.correctIdx, -1, btns.length - 1, -1);
+          if (cIdx >= 0 && btns[cIdx]) btns[cIdx].classList.add('correct');
         } else if (data.kind === 'WRONG' && (data.wrongSlot === 'A' || data.wrongSlot === 'B')) {
           if (data.streak && typeof data.streak === 'object') {
             match.streak = { A: clampInt(data.streak.A, 0, 3), B: clampInt(data.streak.B, 0, 3) };
@@ -1000,6 +1058,13 @@
             match.streak = { A: clampInt(data.streak.A, 0, 3), B: clampInt(data.streak.B, 0, 3) };
             updateHUD();
           }
+          if (data.blockerSlot === match.mySlot && match.myPickedIdx >= 0) {
+            const btns = document.querySelectorAll('.opt-btn');
+            if (btns[match.myPickedIdx]) {
+              btns[match.myPickedIdx].classList.remove('selected');
+              btns[match.myPickedIdx].classList.add('correct');
+            }
+          }
           arena.triggerState(slotToSide(data.blockerSlot), 'block', 900);
           audio.block();
         }
@@ -1015,13 +1080,7 @@
         if (match.mySlot === winnerSlot) audio.win();
         showDuelResult(winnerSlot === 'A' ? match.aId : match.bId);
       } else if (data.type === 'BACK_TO_LOBBY' && from === hostId && !isHost()) {
-        room.phase = 'LOBBY';
-        room.hostId = null;
-        room.myReady = false;
-        Object.values(room.players).forEach((p) => (p.ready = false));
-        $('result-panel').classList.add('hidden');
-        $('lobby-panel').classList.remove('hidden');
-        renderLobby();
+        resetToLobbyView();
       }
     });
 
