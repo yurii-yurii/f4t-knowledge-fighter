@@ -299,7 +299,7 @@
       ctx.translate(anchor.x, anchor.floorY + 2);
       ctx.scale(1, 0.30);
       const runeColor = fighter.hot ? '#fbbf24' : theme.primary;
-      const auraR = (fighter.hot ? 54 : 42) * s;
+      const auraR = (fighter.hot ? 66 : 52) * s;
       const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, auraR);
       grad.addColorStop(0, runeColor);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
@@ -318,7 +318,7 @@
       const useEndSheet = st === 'victory' || st === 'ko';
       const endImg = this.heroEndSprites[fighter.hero];
       const img = this.heroSprites[fighter.hero];
-      const drawSize = 128 * s;
+      const drawSize = 160 * s;
 
       if (useEndSheet && endImg && endImg.complete && endImg.naturalWidth > 0) {
         const halfW = endImg.naturalWidth / 2;
@@ -384,7 +384,7 @@
         ctx.shadowBlur = 16;
         ctx.lineWidth = 3 * s;
         ctx.beginPath();
-        ctx.ellipse(36 * s, -54 * s, 11 * s, 46 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(44 * s, -68 * s, 13 * s, 56 * s, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();
