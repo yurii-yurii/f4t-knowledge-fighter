@@ -191,7 +191,6 @@
     const bridge = window.F4TBridge;
     const activeIds = new Set(bridge.participants.map((p) => p.id));
 
-    // Ensure current participants exist in room.players
     for (const p of bridge.participants) {
       if (!room.players[p.id]) {
         room.players[p.id] = {
@@ -201,7 +200,6 @@
         };
       }
     }
-    // Remove disconnected participants
     for (const id of Object.keys(room.players)) {
       if (!activeIds.has(id)) delete room.players[id];
     }
@@ -209,7 +207,7 @@
 
   function renderLobby() {
     const bridge = window.F4TBridge;
-    if (bridge.isOwner()) syncPlayersFromParticipants();
+    syncPlayersFromParticipants();
 
     const list = Object.values(room.players);
     const readyList = list.filter((p) => p.ready);
@@ -232,11 +230,11 @@
     readyBtn.textContent = room.myReady ? 'CANCEL READY ✓' : 'READY TO FIGHT';
 
     if (list.length < 2) {
-      statusEl.textContent = `Room: 1 player. Waiting for more players to open the app...`;
+      statusEl.textContent = `[${bridge.me.role}] Room: 1 player in app. Waiting for others...`;
     } else if (list.length === 2) {
-      statusEl.textContent = `1v1 Mode (${readyList.length}/2 Ready)`;
+      statusEl.textContent = `[${bridge.me.role}] 1v1 Mode (${readyList.length}/2 Ready)`;
     } else {
-      statusEl.textContent = `Tournament Mode: Round-Robin (${readyList.length}/${list.length} Ready)`;
+      statusEl.textContent = `[${bridge.me.role}] Tournament (${readyList.length}/${list.length} Ready)`;
     }
 
     rosterEl.innerHTML = '';
