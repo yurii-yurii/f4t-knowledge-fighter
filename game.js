@@ -119,7 +119,11 @@
     qStartAt: 0,
     qSentAt: 0,
     answered: { A: false, B: false },
-    firstHit: null
+    firstHit: null,
+    myPickedIdx: -1,
+    currentLog: null,
+    log: [],
+    reviewOnlyErrors: false
   };
 
   function getHostId() {
@@ -433,6 +437,9 @@
     match.streak = { A: 0, B: 0 };
     match.round = 1;
     match.roundTimeLeft = ROUND_DURATION_SEC;
+    match.currentLog = null;
+    match.log = [];
+    match.reviewOnlyErrors = false;
 
     arena.setArena(match.arenaId);
     arena.left.state = 'idle';
@@ -570,6 +577,16 @@
     match.answered[slot] = true;
     const isCorrect = idx === match.currentQ.c;
 
+    if (match.currentLog) {
+      if (slot === 'A' && match.currentLog.aIdx === -1) {
+        match.currentLog.aIdx = idx;
+        match.currentLog.aMs = Math.round(clampedElapsed);
+      } else if (slot === 'B' && match.currentLog.bIdx === -1) {
+        match.currentLog.bIdx = idx;
+        match.currentLog.bMs = Math.round(clampedElapsed);
+      }
+    }
+
     if (slot === match.mySlot) {
       const btns = document.querySelectorAll('.opt-btn');
       if (btns[idx]) btns[idx].classList.add(isCorrect ? 'correct' : 'wrong');
@@ -595,6 +612,7 @@
         $('duel-status').textContent = '❌ Wrong! Waiting for opponent...';
       }
       if (match.answered.A && match.answered.B && !match.firstHit) {
+        commitCurrentLog();
         setTimeout(() => nextQuestion(), 850);
       }
       return;
@@ -609,6 +627,10 @@
       const { mult } = getSpeedMultiplier(clampedElapsed / 1000);
       const rawDmg = Math.round(BASE_DAMAGE * mult);
       match.firstHit = { casterSlot: slot, rawDmg, finalDmg: rawDmg, isGuardBreak, blocked: false };
+      if (match.currentLog) {
+        match.currentLog.first = slot;
+        match.currentLog.gb = isGuardBreak;
+      }
 
       launchAttack(slot, isGuardBreak);
 
@@ -637,6 +659,7 @@
         const blockedDmg = Math.max(2, Math.round(match.firstHit.rawDmg * 0.20));
         match.firstHit.finalDmg = blockedDmg;
         match.firstHit.blocked = true;
+        if (match.currentLog) match.currentLog.blocked = true;
         arena.triggerState(slotToSide(slot), 'block', 900);
         audio.block();
 
@@ -718,9 +741,16 @@
     setTimeout(() => nextQuestion(), 900);
   }
 
+  function commitCurrentLog() {
+    if (!match.currentLog) return;
+    match.log.push(match.currentLog);
+    match.currentLog = null;
+  }
+
   function finishQuestionCycle() {
     if (room.phase !== 'MATCH') return;
     if (isHost() && match.currentQ) {
+      commitCurrentLog();
       // Reveal correct answer only AFTER the flight/block window has closed
       document.querySelectorAll('.opt-btn').forEach((b) => (b.disabled = true));
       window.F4TBridge.broadcast({
@@ -741,9 +771,23 @@
 
   function nextQuestion() {
     if (room.phase !== 'MATCH' || !isHost()) return;
+    commitCurrentLog();
     const raw = drawNextQuestion();
     const q = shuffleQuestion(raw);
     match.qSentAt = Date.now();
+    match.currentLog = {
+      r: match.round,
+      p: q.p,
+      o: q.o,
+      c: q.c,
+      aIdx: -1,
+      aMs: 0,
+      bIdx: -1,
+      bMs: 0,
+      first: '',
+      blocked: false,
+      gb: false
+    };
     showQuestion(q);
 
     window.F4TBridge.broadcast({
@@ -770,11 +814,18 @@
     if (match.mySlot === winnerSlot) audio.win();
 
     if (isHost()) {
+      commitCurrentLog();
+      // Keep log payload safely under F4T's 8KB message limit
+      let safeLog = match.log.slice(-30);
+      while (safeLog.length > 0 && JSON.stringify(safeLog).length > 6800) {
+        safeLog = safeLog.slice(1);
+      }
       window.F4TBridge.broadcast({
         type: 'MATCH_END',
         winnerId,
         winsA: match.wins.A,
-        winsB: match.wins.B
+        winsB: match.wins.B,
+        log: safeLog
       }, 'TCP');
       showDuelResult(winnerId);
     }
@@ -859,11 +910,181 @@
     }
 
     $('result-panel').classList.add('hidden');
+    $('review-panel').classList.add('hidden');
+    $('copy-fallback-box').classList.add('hidden');
     $('duel-panel').classList.add('hidden');
     $('stage-badge').classList.add('hidden');
     $('lobby-panel').classList.remove('hidden');
     updateHUD();
     renderLobby();
+  }
+
+  // ==================== FIGHT REVIEW & COPY ====================
+  function sanitizeLog(raw) {
+    if (!Array.isArray(raw)) return [];
+    const clean = [];
+    for (const item of raw.slice(-40)) {
+      if (!item || typeof item !== 'object') continue;
+      if (typeof item.p !== 'string' || !Array.isArray(item.o) || item.o.length < 2) continue;
+      const opts = item.o.slice(0, 4).map((x) => safeText(String(x || ''), 48));
+      clean.push({
+        r: clampInt(item.r, 1, 10, 1),
+        p: safeText(item.p, 160),
+        o: opts,
+        c: clampInt(item.c, 0, opts.length - 1, 0),
+        aIdx: clampInt(item.aIdx, -1, opts.length - 1, -1),
+        aMs: clampInt(item.aMs, 0, 60000, 0),
+        bIdx: clampInt(item.bIdx, -1, opts.length - 1, -1),
+        bMs: clampInt(item.bMs, 0, 60000, 0),
+        first: item.first === 'A' || item.first === 'B' ? item.first : '',
+        blocked: !!item.blocked,
+        gb: !!item.gb
+      });
+    }
+    return clean;
+  }
+
+  function formatPlayerAnswer(item, slot) {
+    const idx = slot === 'A' ? item.aIdx : item.bIdx;
+    const ms = slot === 'A' ? item.aMs : item.bMs;
+    if (idx < 0 || idx >= item.o.length) return { text: 'No answer', ok: null };
+    const sec = (ms / 1000).toFixed(2) + 's';
+    const optText = item.o[idx];
+    const ok = idx === item.c;
+    return { text: `${optText} (${sec})`, ok };
+  }
+
+  function renderReviewList() {
+    const listEl = $('review-list');
+    const filterBtn = $('btn-review-filter');
+    filterBtn.textContent = match.reviewOnlyErrors ? 'ERRORS ONLY' : 'ALL';
+    filterBtn.classList.toggle('active', match.reviewOnlyErrors);
+
+    const items = match.log.filter((item) => {
+      if (!match.reviewOnlyErrors) return true;
+      const aErr = item.aIdx >= 0 && item.aIdx !== item.c;
+      const bErr = item.bIdx >= 0 && item.bIdx !== item.c;
+      const noAns = item.aIdx < 0 && item.bIdx < 0;
+      return aErr || bErr || noAns;
+    });
+
+    $('review-title').textContent = `📜 KNOWLEDGE KOMBAT (${items.length}/${match.log.length})`;
+    listEl.textContent = '';
+
+    if (items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'lobby-status';
+      empty.textContent = match.log.length === 0 ? 'No questions recorded.' : 'No mistakes in this match!';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    items.forEach((item, idx) => {
+      const card = document.createElement('div');
+      card.className = 'review-card';
+
+      const top = document.createElement('div');
+      top.className = 'review-card-top';
+      const numSpan = document.createElement('span');
+      numSpan.textContent = `R${item.r} • Q${idx + 1}`;
+      const badgeSpan = document.createElement('span');
+      if (item.gb) badgeSpan.textContent = '💥 GUARD BREAK';
+      else if (item.blocked) badgeSpan.textContent = '🛡️ BLOCKED';
+      else if (item.first) badgeSpan.textContent = '⚔️ HIT';
+      else badgeSpan.textContent = '⏱️ NO HIT';
+      top.appendChild(numSpan);
+      top.appendChild(badgeSpan);
+
+      const qDiv = document.createElement('div');
+      qDiv.className = 'review-q';
+      qDiv.textContent = item.p;
+
+      const corrDiv = document.createElement('div');
+      corrDiv.className = 'review-correct';
+      corrDiv.textContent = `✓ Answer: ${item.o[item.c] || ''}`;
+
+      card.appendChild(top);
+      card.appendChild(qDiv);
+      card.appendChild(corrDiv);
+
+      const slots = match.mySlot === 'B' ? ['B', 'A'] : ['A', 'B'];
+      slots.forEach((slot) => {
+        const pid = slot === 'A' ? match.aId : match.bId;
+        const ans = formatPlayerAnswer(item, slot);
+        const row = document.createElement('div');
+        row.className = 'review-ans-row';
+
+        const nameBox = document.createElement('span');
+        renderNameNode(nameBox, pid);
+
+        const ansSpan = document.createElement('span');
+        ansSpan.className = ans.ok === true ? 'ans-ok' : (ans.ok === false ? 'ans-bad' : 'ans-none');
+        ansSpan.textContent = ans.ok === true ? `✓ ${ans.text}` : (ans.ok === false ? `✗ ${ans.text}` : '— No answer');
+
+        row.appendChild(nameBox);
+        row.appendChild(ansSpan);
+        card.appendChild(row);
+      });
+
+      listEl.appendChild(card);
+    });
+  }
+
+  function buildReviewText() {
+    const labelA = match.mySlot === 'A' ? `YOU (${match.aHero.toUpperCase()})` : (match.mySlot === 'SPEC' ? `Player 1 (${match.aHero.toUpperCase()})` : `OPPONENT (${match.aHero.toUpperCase()})`);
+    const labelB = match.mySlot === 'B' ? `YOU (${match.bHero.toUpperCase()})` : (match.mySlot === 'SPEC' ? `Player 2 (${match.bHero.toUpperCase()})` : `OPPONENT (${match.bHero.toUpperCase()})`);
+    const lines = [
+      `KNOWLEDGE KOMBAT — FIGHT REVIEW`,
+      `Score: ${labelA} ${match.wins.A} : ${match.wins.B} ${labelB}`,
+      `----------------------------------------`
+    ];
+    match.log.forEach((item, i) => {
+      const a = formatPlayerAnswer(item, 'A');
+      const b = formatPlayerAnswer(item, 'B');
+      const tag = item.gb ? '[GUARD BREAK]' : (item.blocked ? '[BLOCKED]' : (item.first ? '[HIT]' : '[NO HIT]'));
+      lines.push(`${i + 1}. [R${item.r}] ${item.p} ${tag}`);
+      lines.push(`   Correct: ${item.o[item.c] || ''}`);
+      lines.push(`   ${labelA}: ${a.ok === true ? '✓' : (a.ok === false ? '✗' : '-')} ${a.text}`);
+      lines.push(`   ${labelB}: ${b.ok === true ? '✓' : (b.ok === false ? '✗' : '-')} ${b.text}`);
+    });
+    return lines.join('\n');
+  }
+
+  async function copyReviewText() {
+    const text = buildReviewText();
+    const btn = $('btn-copy-review');
+    const fallbackBox = $('copy-fallback-box');
+    let copied = false;
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch (e) {}
+
+    if (!copied) {
+      try {
+        fallbackBox.value = text;
+        fallbackBox.classList.remove('hidden');
+        fallbackBox.select();
+        copied = document.execCommand('copy');
+      } catch (e) {}
+    }
+
+    if (copied) {
+      fallbackBox.classList.add('hidden');
+      btn.classList.add('copied');
+      btn.textContent = 'COPIED ✓';
+      setTimeout(() => {
+        btn.classList.remove('copied');
+        btn.textContent = '📋 COPY';
+      }, 2000);
+    } else {
+      fallbackBox.value = text;
+      fallbackBox.classList.remove('hidden');
+      fallbackBox.select();
+    }
   }
 
   // ==================== INIT & F4T ROUTING ====================
@@ -909,6 +1130,25 @@
       audio.muted = !audio.muted;
       $('btn-mute').textContent = audio.muted ? 'SFX: OFF' : 'SFX: ON';
     };
+
+    $('btn-review').onclick = () => {
+      $('result-panel').classList.add('hidden');
+      $('copy-fallback-box').classList.add('hidden');
+      $('review-panel').classList.remove('hidden');
+      renderReviewList();
+    };
+
+    $('btn-review-back').onclick = () => {
+      $('review-panel').classList.add('hidden');
+      $('result-panel').classList.remove('hidden');
+    };
+
+    $('btn-review-filter').onclick = () => {
+      match.reviewOnlyErrors = !match.reviewOnlyErrors;
+      renderReviewList();
+    };
+
+    $('btn-copy-review').onclick = copyReviewText;
 
     bridge.on('me', () => {
       if (room.phase === 'LOBBY') {
@@ -1073,6 +1313,7 @@
         clearInterval(roundTimer);
         if (typeof data.winsA === 'number') match.wins.A = clampInt(data.winsA, 0, 5);
         if (typeof data.winsB === 'number') match.wins.B = clampInt(data.winsB, 0, 5);
+        if (Array.isArray(data.log)) match.log = sanitizeLog(data.log);
         const winnerSlot = data.winnerId === match.aId ? 'A' : 'B';
         const loserSlot = winnerSlot === 'A' ? 'B' : 'A';
         arena.triggerState(slotToSide(winnerSlot), 'victory', 4000);
