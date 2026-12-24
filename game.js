@@ -1,4 +1,4 @@
-// Hardened Free4Talk Room Arena: 1v1 Duel (2 Ready) & Round-Robin Tournament (3+ Ready) + Spectator Mode
+// Hardened Free4Talk Room Arena: 1v1 Duel (Bo3) + Spectator Mode (No Bot, No Tournament)
 (function () {
   const MAX_HP = 100;
   const BASE_DAMAGE = 14;
@@ -93,18 +93,14 @@
   let speedTickTimer = null;
   let roundTimer = null;
   let countdownTimer = null;
-  let nextMatchTimer = null;
   const lastUpdateByPeer = new Map();
 
   const room = {
-    phase: 'LOBBY', // LOBBY | MATCH | BETWEEN | PODIUM
+    phase: 'LOBBY', // LOBBY | MATCH | END
     players: {},    // id -> { id, hero, ready, seenViaMsg }
     myHero: 'arthur',
     myReady: false,
-    hostId: null,   // Whoever clicks START becomes the active match/tournament host
-    schedule: [],   // [{ aId, bId }]
-    matchIndex: 0,
-    standings: {}   // id -> { id, wins, losses, roundDiff }
+    hostId: null    // Whoever clicks START becomes the active match host
   };
 
   const match = {
@@ -287,10 +283,8 @@
       statusEl.textContent = 'Players in room: 1 • Waiting for 2nd player to open the app...';
     } else if (readyList.length < 2) {
       statusEl.textContent = `Players in room: ${list.length} • Press READY (${readyList.length}/2 min)`;
-    } else if (readyList.length === 2) {
-      statusEl.textContent = '2 players ready — 1v1 Duel unlocked!';
     } else {
-      statusEl.textContent = `${readyList.length} players ready — Round-Robin Tournament unlocked!`;
+      statusEl.textContent = '1v1 Duel ready! Press START to begin.';
     }
 
     rosterEl.classList.remove('size-sm', 'size-xs');
@@ -334,7 +328,7 @@
     if (enoughReady) {
       startBtn.disabled = false;
       startBtn.classList.add('can-start');
-      startBtn.textContent = readyList.length === 2 ? 'START 1v1 DUEL' : `START TOURNAMENT (${readyList.length})`;
+      startBtn.textContent = 'START 1v1 DUEL';
     } else {
       startBtn.disabled = true;
       startBtn.classList.remove('can-start');
@@ -387,52 +381,27 @@
         window.F4TBridge.broadcast({ type: 'COUNTDOWN', step }, 'TCP');
       } else {
         cancelCountdown();
-        buildScheduleAndStart();
+        launchDuelMatch();
       }
     }, 500);
   }
 
-  function buildScheduleAndStart() {
+  function launchDuelMatch() {
     if (!isHost()) return;
     const readyPlayers = Object.values(room.players).filter((p) => p.ready);
     if (readyPlayers.length < 2) return;
 
-    room.schedule = [];
-    room.standings = {};
-    readyPlayers.forEach((p) => {
-      room.standings[p.id] = { id: p.id, wins: 0, losses: 0, roundDiff: 0 };
-    });
-
-    for (let i = 0; i < readyPlayers.length; i++) {
-      for (let j = i + 1; j < readyPlayers.length; j++) {
-        room.schedule.push({ aId: readyPlayers[i].id, bId: readyPlayers[j].id });
-      }
-    }
-    room.matchIndex = 0;
-    launchScheduledMatch();
-  }
-
-  function launchScheduledMatch() {
-    const pair = room.schedule[room.matchIndex];
-    if (!pair) {
-      finishTournament(null);
-      return;
-    }
-
-    const pA = room.players[pair.aId] || { id: pair.aId, hero: 'arthur' };
-    const pB = room.players[pair.bId] || { id: pair.bId, hero: 'morgana' };
+    const pA = readyPlayers[0];
+    const pB = readyPlayers[1];
     const arenaId = arena.getRandomArenaId();
 
     const payload = {
       type: 'MATCH_START',
-      matchIndex: room.matchIndex,
-      totalMatches: room.schedule.length,
       aId: pA.id,
       bId: pB.id,
       aHero: safeHero(pA.hero),
       bHero: safeHero(pB.hero),
-      arenaId,
-      standings: room.standings
+      arenaId
     };
 
     window.F4TBridge.broadcast(payload, 'TCP');
@@ -440,29 +409,10 @@
     nextQuestion();
   }
 
-  function sanitizeStandings(raw) {
-    const clean = {};
-    if (!raw || typeof raw !== 'object') return clean;
-    for (const [k, row] of Object.entries(raw)) {
-      if (!window.F4TBridge.isSafeId(k) || !row || typeof row !== 'object') continue;
-      clean[k] = {
-        id: k,
-        wins: clampInt(row.wins, 0, 100),
-        losses: clampInt(row.losses, 0, 100),
-        roundDiff: clampInt(row.roundDiff, -200, 200, 0)
-      };
-    }
-    return clean;
-  }
-
   function applyMatchStart(data) {
     if (!window.F4TBridge.isSafeId(data.aId) || !window.F4TBridge.isSafeId(data.bId)) return;
-    clearTimeout(nextMatchTimer);
     cancelCountdown();
     room.phase = 'MATCH';
-    room.matchIndex = clampInt(data.matchIndex, 0, 100);
-    const totalMatches = clampInt(data.totalMatches, 1, 100, 1);
-    if (data.standings) room.standings = sanitizeStandings(data.standings);
 
     const myId = window.F4TBridge.me.id;
     match.aId = data.aId;
@@ -489,10 +439,7 @@
 
     const badge = $('stage-badge');
     if (match.mySlot === 'SPEC') {
-      badge.textContent = `👁️ SPECTATOR • MATCH ${room.matchIndex + 1}/${totalMatches}`;
-      badge.classList.remove('hidden');
-    } else if (totalMatches > 1) {
-      badge.textContent = `🏆 TOURNAMENT • MATCH ${room.matchIndex + 1}/${totalMatches}`;
+      badge.textContent = '👁️ SPECTATOR • 1v1 LIVE';
       badge.classList.remove('hidden');
     } else {
       badge.classList.add('hidden');
@@ -779,96 +726,67 @@
 
     const loserSlot = winnerSlot === 'A' ? 'B' : 'A';
     const winnerId = winnerSlot === 'A' ? match.aId : match.bId;
-    const loserId = loserSlot === 'A' ? match.aId : match.bId;
 
     arena.triggerState(slotToSide(winnerSlot), 'victory', 4000);
     arena.triggerState(slotToSide(loserSlot), 'ko', 4000);
     if (match.mySlot === winnerSlot) audio.win();
 
     if (isHost()) {
-      if (room.standings[winnerId]) {
-        room.standings[winnerId].wins++;
-        room.standings[winnerId].roundDiff += (match.wins[winnerSlot] - match.wins[loserSlot]);
-      }
-      if (room.standings[loserId]) {
-        room.standings[loserId].losses++;
-        room.standings[loserId].roundDiff += (match.wins[loserSlot] - match.wins[winnerSlot]);
-      }
-
-      const hasMore = room.matchIndex + 1 < room.schedule.length;
-      if (hasMore) {
-        room.phase = 'BETWEEN';
-        window.F4TBridge.broadcast({
-          type: 'MATCH_END',
-          winnerId,
-          standings: room.standings,
-          hasMore: true
-        }, 'TCP');
-        showStandingsScreen(false);
-        nextMatchTimer = setTimeout(() => {
-          room.matchIndex++;
-          launchScheduledMatch();
-        }, 3600);
-      } else {
-        finishTournament(winnerId);
-      }
+      window.F4TBridge.broadcast({
+        type: 'MATCH_END',
+        winnerId,
+        winsA: match.wins.A,
+        winsB: match.wins.B
+      }, 'TCP');
+      showDuelResult(winnerId);
     }
   }
 
-  function finishTournament(lastWinnerId) {
-    room.phase = 'PODIUM';
-    window.F4TBridge.broadcast({
-      type: 'MATCH_END',
-      winnerId: lastWinnerId,
-      standings: room.standings,
-      hasMore: false
-    }, 'TCP');
-    showStandingsScreen(true);
-  }
-
-  function showStandingsScreen(isFinal) {
-    room.phase = isFinal ? 'PODIUM' : 'BETWEEN';
+  function showDuelResult(winnerId) {
+    room.phase = 'END';
     $('duel-panel').classList.add('hidden');
     $('stage-badge').classList.add('hidden');
     $('result-panel').classList.remove('hidden');
 
-    const sorted = Object.values(room.standings).sort(
-      (a, b) => b.wins - a.wins || b.roundDiff - a.roundDiff
-    );
-
-    if (isFinal) {
-      $('result-title').textContent = room.schedule.length === 1 ? '⚔️ DUEL RESULT' : '🏆 TOURNAMENT PODIUM';
-      if (isHost()) {
-        $('btn-rematch').classList.remove('hidden');
-      } else {
-        $('btn-rematch').classList.add('hidden');
-      }
+    if (match.mySlot === 'SPEC') {
+      $('result-title').textContent = '⚔️ DUEL RESULT';
     } else {
-      $('result-title').textContent = '⏳ NEXT MATCH STARTING SOON...';
+      const myId = match.mySlot === 'A' ? match.aId : match.bId;
+      $('result-title').textContent = myId === winnerId ? '🏆 VICTORY!' : '💀 DEFEAT!';
+    }
+
+    if (isHost()) {
+      $('btn-rematch').classList.remove('hidden');
+    } else {
       $('btn-rematch').classList.add('hidden');
     }
 
+    const rows = [
+      { id: match.aId, score: match.wins.A, won: winnerId === match.aId },
+      { id: match.bId, score: match.wins.B, won: winnerId === match.bId }
+    ].sort((x, y) => Number(y.won) - Number(x.won));
+
     const table = $('standings-table');
     table.textContent = '';
-    sorted.forEach((row, idx) => {
+    rows.forEach((row) => {
       const div = document.createElement('div');
-      div.className = `standings-row${idx === 0 ? ' top1' : ''}`;
+      div.className = `standings-row${row.won ? ' top1' : ''}`;
 
       const leftSpan = document.createElement('span');
       leftSpan.style.display = 'flex';
       leftSpan.style.alignItems = 'center';
       leftSpan.style.gap = '4px';
 
-      const medalSpan = document.createElement('span');
-      medalSpan.textContent = idx === 0 ? '🏆' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
-      leftSpan.appendChild(medalSpan);
+      const iconSpan = document.createElement('span');
+      iconSpan.textContent = row.won ? '🏆' : '⚔️';
+      leftSpan.appendChild(iconSpan);
 
       const nameSpan = document.createElement('span');
       renderNameNode(nameSpan, row.id);
       leftSpan.appendChild(nameSpan);
 
       const statsSpan = document.createElement('span');
-      statsSpan.textContent = `${row.wins}W - ${row.losses}L (${row.roundDiff >= 0 ? '+' : ''}${row.roundDiff})`;
+      statsSpan.textContent = `${row.won ? 'WINNER' : 'RUNNER-UP'} (${row.score} rounds)`;
 
       div.appendChild(leftSpan);
       div.appendChild(statsSpan);
@@ -1053,13 +971,14 @@
       } else if (data.type === 'MATCH_END' && from === hostId && !isHost()) {
         clearQuestionTimers();
         clearInterval(roundTimer);
-        if (data.standings) room.standings = sanitizeStandings(data.standings);
+        if (typeof data.winsA === 'number') match.wins.A = clampInt(data.winsA, 0, 5);
+        if (typeof data.winsB === 'number') match.wins.B = clampInt(data.winsB, 0, 5);
         const winnerSlot = data.winnerId === match.aId ? 'A' : 'B';
         const loserSlot = winnerSlot === 'A' ? 'B' : 'A';
         arena.triggerState(slotToSide(winnerSlot), 'victory', 4000);
         arena.triggerState(slotToSide(loserSlot), 'ko', 4000);
         if (match.mySlot === winnerSlot) audio.win();
-        showStandingsScreen(!data.hasMore);
+        showDuelResult(winnerSlot === 'A' ? match.aId : match.bId);
       } else if (data.type === 'BACK_TO_LOBBY' && from === hostId && !isHost()) {
         room.phase = 'LOBBY';
         room.hostId = null;
