@@ -51,6 +51,7 @@
 
       this.heroSprites = {};
       this.heroEndSprites = {};
+      this.arenaImages = {};
       Object.keys(HERO_THEMES).forEach((hid) => {
         const img = new Image();
         img.src = `sprites/${hid}.png`;
@@ -60,6 +61,7 @@
         endImg.src = `sprites/${hid}_end.png`;
         this.heroEndSprites[hid] = endImg;
       });
+      this.setArena(this.currentArenaId);
 
       this.projectiles = [];
       this.portals = [];
@@ -92,7 +94,13 @@
     }
 
     setArena(arenaId) {
-      if (ARENA_IDS.includes(arenaId)) this.currentArenaId = arenaId;
+      if (!ARENA_IDS.includes(arenaId)) return;
+      this.currentArenaId = arenaId;
+      if (!this.arenaImages[arenaId]) {
+        const img = new Image();
+        img.src = `arenas/${arenaId}.jpg`;
+        this.arenaImages[arenaId] = img;
+      }
     }
 
     setHeroes(leftHero, rightHero) {
@@ -209,151 +217,35 @@
       this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
 
-    // ==================== 3 PROCEDURAL ARENAS ====================
-    _drawArena(dt, now) {
+    // ==================== 3 LIGHTWEIGHT ARENAS ====================
+    _drawArena(dt) {
       const ctx = this.ctx;
       const w = this.w;
       const h = this.h;
-      const floorY = h * 0.80;
 
-      if (this.currentArenaId === 'enchanted_forest') {
-        // 1. Enchanted Forest
-        const sky = ctx.createLinearGradient(0, 0, 0, floorY);
-        sky.addColorStop(0, '#041a1d');
-        sky.addColorStop(1, '#0b3b36');
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, w, floorY);
-
-        // Glowing moonbeam
-        const glow = ctx.createRadialGradient(w * 0.5, h * 0.25, 10, w * 0.5, h * 0.25, w * 0.45);
-        glow.addColorStop(0, 'rgba(52, 211, 153, 0.22)');
-        glow.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(0, 0, w, floorY);
-
-        // Silhouetted ancient trees
-        ctx.fillStyle = '#052622';
-        for (let i = 0; i < 9; i++) {
-          const tx = (i / 8) * w;
-          const tw = 16 + (i % 3) * 8;
-          ctx.fillRect(tx - tw * 0.5, 0, tw, floorY);
-          ctx.beginPath();
-          ctx.arc(tx, h * 0.14 + (i % 2) * 18, tw * 2.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Glowing forest crystals
-        for (const cx of [w * 0.08, w * 0.92]) {
-          ctx.fillStyle = '#2dd4bf';
-          ctx.beginPath();
-          ctx.moveTo(cx, floorY - 36);
-          ctx.lineTo(cx - 10, floorY);
-          ctx.lineTo(cx + 10, floorY);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        // Mossy stone floor
-        const fl = ctx.createLinearGradient(0, floorY, 0, h);
-        fl.addColorStop(0, '#0f3f32');
-        fl.addColorStop(1, '#061814');
-        ctx.fillStyle = fl;
-        ctx.fillRect(0, floorY, w, h - floorY);
-        ctx.fillStyle = '#34d399';
-        ctx.fillRect(0, floorY, w, 2);
-
-      } else if (this.currentArenaId === 'volcanic_citadel') {
-        // 2. Volcanic Citadel
-        const sky = ctx.createLinearGradient(0, 0, 0, floorY);
-        sky.addColorStop(0, '#1a060b');
-        sky.addColorStop(1, '#4c1111');
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, w, floorY);
-
-        // Distant volcano peaks
-        ctx.fillStyle = '#280a0d';
-        ctx.beginPath();
-        ctx.moveTo(0, floorY);
-        ctx.lineTo(w * 0.28, floorY * 0.36);
-        ctx.lineTo(w * 0.55, floorY);
-        ctx.lineTo(w * 0.78, floorY * 0.42);
-        ctx.lineTo(w, floorY);
-        ctx.closePath();
-        ctx.fill();
-
-        // Lava glow pillars
-        const pulse = 0.75 + Math.sin(now * 0.005) * 0.25;
-        for (const lx of [w * 0.12, w * 0.88]) {
-          ctx.fillStyle = `rgba(255, 106, 26, ${0.5 * pulse})`;
-          ctx.fillRect(lx - 6, h * 0.2, 12, floorY - h * 0.2);
-          ctx.fillStyle = '#fde047';
-          ctx.fillRect(lx - 2, h * 0.2, 4, floorY - h * 0.2);
-        }
-
-        // Obsidian floor with lava cracks
-        const fl = ctx.createLinearGradient(0, floorY, 0, h);
-        fl.addColorStop(0, '#271216');
-        fl.addColorStop(1, '#0f0608');
-        ctx.fillStyle = fl;
-        ctx.fillRect(0, floorY, w, h - floorY);
-        ctx.fillStyle = '#f97316';
-        ctx.fillRect(0, floorY, w, 2);
-
+      const img = this.arenaImages[this.currentArenaId];
+      if (img && img.complete && img.naturalWidth > 0) {
+        const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+        const dw = img.naturalWidth * scale;
+        const dh = img.naturalHeight * scale;
+        const dx = (w - dw) * 0.5;
+        const dy = (h - dh) * 0.72;
+        ctx.drawImage(img, dx, dy, dw, dh);
       } else {
-        // 3. Academy Courtyard (Starry Night + Arches + Torches)
-        const sky = ctx.createLinearGradient(0, 0, 0, floorY);
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
         sky.addColorStop(0, '#090d22');
         sky.addColorStop(1, '#1a274c');
         ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, w, floorY);
-
-        // Crescent Moon
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(w * 0.78, h * 0.18, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#0d142c';
-        ctx.beginPath();
-        ctx.arc(w * 0.78 + 8, h * 0.18 - 4, 19, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Stone arches / castle wall
-        ctx.fillStyle = '#111a33';
-        ctx.fillRect(0, floorY - 56, w, 56);
-        ctx.fillStyle = '#0d1429';
-        for (let x = w * 0.1; x < w * 0.92; x += w * 0.16) {
-          ctx.beginPath();
-          ctx.arc(x, floorY - 22, 22, Math.PI, 0);
-          ctx.lineTo(x + 22, floorY);
-          ctx.lineTo(x - 22, floorY);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        // Torches
-        const flame = Math.sin(now * 0.015) * 3;
-        for (const tx of [w * 0.06, w * 0.94]) {
-          ctx.fillStyle = '#78350f';
-          ctx.fillRect(tx - 2, floorY - 42, 4, 16);
-          ctx.fillStyle = '#f97316';
-          ctx.beginPath();
-          ctx.arc(tx, floorY - 45 + flame * 0.3, 7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#fef08a';
-          ctx.beginPath();
-          ctx.arc(tx, floorY - 44, 3.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Courtyard stone floor
-        const fl = ctx.createLinearGradient(0, floorY, 0, h);
-        fl.addColorStop(0, '#222f4d');
-        fl.addColorStop(1, '#0c1222');
-        ctx.fillStyle = fl;
-        ctx.fillRect(0, floorY, w, h - floorY);
-        ctx.fillStyle = '#475569';
-        ctx.fillRect(0, floorY, w, 2);
+        ctx.fillRect(0, 0, w, h);
       }
+
+      // Subtle vignette for crisp fighter & VFX contrast
+      const vig = ctx.createLinearGradient(0, 0, 0, h);
+      vig.addColorStop(0, 'rgba(7,10,20,0.20)');
+      vig.addColorStop(0.6, 'rgba(7,10,20,0.08)');
+      vig.addColorStop(1, 'rgba(7,10,20,0.58)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, w, h);
 
       // Floating motes
       const moteColor =
