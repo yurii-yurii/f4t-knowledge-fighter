@@ -120,8 +120,12 @@
       if (state === 'block') target.shieldTimer = durationMs;
     }
 
+    _scale() {
+      return Math.max(0.55, Math.min(this.w / 640, this.h / 240));
+    }
+
     _anchor(side) {
-      const floorY = this.h * 0.80;
+      const floorY = this.h * 0.90;
       const x = side === 'left' ? this.w * 0.17 : this.w * 0.83;
       return { x, y: floorY, floorY };
     }
@@ -130,11 +134,11 @@
       const start = this._anchor(fromSide);
       const end = this._anchor(fromSide === 'left' ? 'right' : 'left');
       const dir = fromSide === 'left' ? 1 : -1;
-      const scale = Math.min(this.w / 760, this.h / 340);
-      const sx = start.x + dir * (44 * scale);
-      const sy = start.floorY - 48 * scale;
-      const ex = end.x - dir * (24 * scale);
-      const ey = end.floorY - 46 * scale;
+      const scale = this._scale();
+      const sx = start.x + dir * (52 * scale);
+      const sy = start.floorY - 74 * scale;
+      const ex = end.x - dir * (28 * scale);
+      const ey = end.floorY - 72 * scale;
       const theme = HERO_THEMES[hero] || HERO_THEMES.arthur;
 
       this.portals.push({
@@ -164,7 +168,7 @@
 
     spawnImpact(side, color, isGuardBreak, text, textColor) {
       const pos = this._anchor(side);
-      const iy = pos.floorY - 46 * Math.min(this.w / 760, this.h / 340);
+      const iy = pos.floorY - 72 * this._scale();
       this.shake = isGuardBreak ? 10 : 5;
       this.rings.push({
         x: pos.x,
@@ -273,39 +277,45 @@
       const theme = HERO_THEMES[fighter.hero] || HERO_THEMES.arthur;
       const dir = side === 'left' ? 1 : -1;
       const anchor = this._anchor(side);
-      const s = Math.max(0.55, Math.min(this.w / 760, this.h / 340));
+      const s = this._scale();
 
       const st = fighter.state;
       let ox = 0;
-      let bodyY = Math.sin(now * 0.004 + (side === 'left' ? 0 : 2)) * 2.5 * s;
+      // Grounded stance: Arthur/Sylvana/Magnus stand firmly on the floor; Morgana floats slightly
+      let bodyY = fighter.hero === 'morgana' ? Math.sin(now * 0.004 + (side === 'left' ? 0 : 2)) * 2 * s : 0;
       let lean = 0;
       let alpha = 1;
 
       if (st === 'cast') {
-        ox = 14 * s;
+        ox = 16 * s;
       } else if (st === 'block') {
         ox = -6 * s;
       } else if (st === 'hit') {
         ox = -12 * s;
       } else if (st === 'ko') {
-        bodyY = 0;
+        bodyY = 4 * s;
         alpha = 0.92;
       } else if (st === 'victory') {
-        bodyY = -Math.abs(Math.sin(now * 0.008)) * 5 * s;
+        bodyY = -Math.abs(Math.sin(now * 0.008)) * 4 * s;
       }
 
-      // Floor rune aura
+      // Floor rune aura + contact shadow directly beneath feet
       ctx.save();
-      ctx.translate(anchor.x, anchor.floorY + 2);
-      ctx.scale(1, 0.30);
+      ctx.translate(anchor.x, anchor.floorY);
+      ctx.scale(1, 0.28);
       const runeColor = fighter.hot ? '#fbbf24' : theme.primary;
-      const auraR = (fighter.hot ? 66 : 52) * s;
+      const auraR = (fighter.hot ? 74 : 58) * s;
       const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, auraR);
       grad.addColorStop(0, runeColor);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+      ctx.beginPath();
+      ctx.arc(ox * dir, 0, 42 * s, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
@@ -318,7 +328,8 @@
       const useEndSheet = st === 'victory' || st === 'ko';
       const endImg = this.heroEndSprites[fighter.hero];
       const img = this.heroSprites[fighter.hero];
-      const drawSize = 160 * s;
+      const drawSize = 185 * s;
+      const drawTop = -drawSize + drawSize * 0.11;
 
       if (useEndSheet && endImg && endImg.complete && endImg.naturalWidth > 0) {
         const halfW = endImg.naturalWidth / 2;
@@ -330,7 +341,7 @@
         ctx.drawImage(
           endImg,
           qx, 0, halfW, endImg.naturalHeight,
-          -drawSize * 0.5, -drawSize + 8 * s, drawSize, drawSize
+          -drawSize * 0.5, drawTop, drawSize, drawSize
         );
         ctx.shadowBlur = 0;
       } else if (img && img.complete && img.naturalWidth > 0) {
@@ -357,21 +368,20 @@
         ctx.drawImage(
           img,
           qx, qy, halfW, halfH,
-          -drawSize * 0.5, -drawSize + 8 * s, drawSize, drawSize
+          -drawSize * 0.5, drawTop, drawSize, drawSize
         );
         ctx.shadowBlur = 0;
 
         if (st === 'hit' && Math.floor(now / 60) % 2 === 0) {
           ctx.fillStyle = 'rgba(255,255,255,0.38)';
           ctx.beginPath();
-          ctx.arc(0, -drawSize * 0.45, drawSize * 0.34, 0, Math.PI * 2);
+          ctx.arc(0, -drawSize * 0.42, drawSize * 0.34, 0, Math.PI * 2);
           ctx.fill();
         }
       } else {
-        // Fallback silhouette while PNG loads
         ctx.fillStyle = theme.robe;
         ctx.beginPath();
-        ctx.arc(0, -45 * s, 24 * s, 0, Math.PI * 2);
+        ctx.arc(0, -52 * s, 28 * s, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -384,7 +394,7 @@
         ctx.shadowBlur = 16;
         ctx.lineWidth = 3 * s;
         ctx.beginPath();
-        ctx.ellipse(44 * s, -68 * s, 13 * s, 56 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(50 * s, -74 * s, 15 * s, 64 * s, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.restore();

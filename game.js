@@ -178,6 +178,7 @@
     if (bridge.inF4T && bridge.isSafeId(id) && id !== 'local-player') {
       const ifr = document.createElement('iframe');
       ifr.className = 'f4t-name';
+      ifr.setAttribute('scrolling', 'no');
       ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       ifr.src = bridge.profileUrl('name', id);
       container.appendChild(ifr);
