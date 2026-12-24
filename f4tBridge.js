@@ -2,7 +2,7 @@
 // Supports https://www.free4talk.com and https://free4talk.com + strict validation.
 (function () {
   const ALLOWED_ORIGINS = ['https://www.free4talk.com', 'https://free4talk.com'];
-  const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+  const SAFE_ID_RE = /^[a-zA-Z0-9_.:-]{1,96}$/;
 
   function detectParentOrigin() {
     try {

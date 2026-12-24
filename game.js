@@ -483,6 +483,11 @@
     const card = $('duel-panel');
     card.classList.remove('state-incoming', 'state-guardbreak');
 
+    if (arena && match.hp.A > 0 && match.hp.B > 0) {
+      if (arena.left.state === 'ko' || arena.left.state === 'victory') arena.left.state = 'idle';
+      if (arena.right.state === 'ko' || arena.right.state === 'victory') arena.right.state = 'idle';
+    }
+
     const isSpec = match.mySlot === 'SPEC';
     const myStreak = isSpec ? 0 : match.streak[match.mySlot];
     if (isSpec) {
@@ -534,6 +539,7 @@
     if (!isHost()) {
       match.answered[match.mySlot] = true;
       btn.classList.add('selected');
+      $('duel-status').textContent = '⏳ Sending answer...';
       window.F4TBridge.send(getHostId(), { type: 'ANS', idx, elapsed }, 'TCP');
       return;
     }
@@ -565,6 +571,16 @@
     if (!isCorrect) {
       match.streak[slot] = 0;
       updateHUD();
+      window.F4TBridge.broadcast({
+        type: 'EVT',
+        kind: 'WRONG',
+        wrongSlot: slot,
+        idx,
+        streak: match.streak
+      }, 'TCP');
+      if (slot === match.mySlot && !match.firstHit) {
+        $('duel-status').textContent = '❌ Wrong! Waiting for opponent...';
+      }
       if (match.answered.A && match.answered.B && !match.firstHit) {
         setTimeout(() => nextQuestion(), 850);
       }
@@ -948,6 +964,7 @@
           }
           launchAttack(data.casterSlot, !!data.isGuardBreak);
           const btns = document.querySelectorAll('.opt-btn');
+          btns.forEach((b) => b.classList.remove('selected'));
           const cIdx = clampInt(data.correctIdx, -1, btns.length - 1, -1);
           if (cIdx >= 0 && btns[cIdx]) btns[cIdx].classList.add('correct');
           if (match.mySlot !== 'SPEC' && data.casterSlot !== match.mySlot && !match.answered[match.mySlot]) {
@@ -955,6 +972,23 @@
             $('duel-status').textContent = data.isGuardBreak
               ? '💥 INCOMING GUARD BREAK! UNBLOCKABLE!'
               : '🛡️ INCOMING SPELL! ANSWER NOW TO BLOCK!';
+          }
+        } else if (data.kind === 'WRONG' && (data.wrongSlot === 'A' || data.wrongSlot === 'B')) {
+          if (data.streak && typeof data.streak === 'object') {
+            match.streak = { A: clampInt(data.streak.A, 0, 3), B: clampInt(data.streak.B, 0, 3) };
+            updateHUD();
+          }
+          if (data.wrongSlot === match.mySlot) {
+            const btns = document.querySelectorAll('.opt-btn');
+            const wIdx = clampInt(data.idx, -1, btns.length - 1, -1);
+            if (wIdx >= 0 && btns[wIdx]) {
+              btns[wIdx].classList.remove('selected');
+              btns[wIdx].classList.add('wrong');
+            }
+            audio.wrong();
+            if (!match.firstHit) {
+              $('duel-status').textContent = '❌ Wrong! Waiting for opponent...';
+            }
           }
         } else if (data.kind === 'BLOCK' && (data.blockerSlot === 'A' || data.blockerSlot === 'B')) {
           if (match.firstHit) {
