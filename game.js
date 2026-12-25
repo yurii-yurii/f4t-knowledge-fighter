@@ -3,7 +3,7 @@
   const MAX_HP = 100;
   const BASE_DAMAGE = 14;
   const BEST_OF_WINS = 2;
-  const ROUND_DURATION_SEC = 60;
+  const ROUND_DURATION_SEC = 90;
   const CAST_WINDUP_MS = 240;
   const SPEAR_FLIGHT_MS = 1050;
   const QUESTION_TIMEOUT_MS = 14000;
@@ -93,6 +93,8 @@
   let speedTickTimer = null;
   let roundTimer = null;
   let countdownTimer = null;
+  let roundBannerTimer = null;
+  let fireworksRaf = null;
   const lastUpdateByPeer = new Map();
 
   const room = {
@@ -717,9 +719,38 @@
     }, CAST_WINDUP_MS);
   }
 
+  function showRoundBanner(finishedRound, winnerSlot) {
+    clearTimeout(roundBannerTimer);
+    $('round-banner-title').textContent = `ROUND ${finishedRound} COMPLETE!`;
+    const winEl = $('round-banner-winner');
+    winEl.textContent = '';
+
+    if (winnerSlot === 'A' || winnerSlot === 'B') {
+      const winnerId = winnerSlot === 'A' ? match.aId : match.bId;
+      const prefix = document.createElement('span');
+      prefix.textContent = '🏅 ROUND WINNER: ';
+      const nameSpan = document.createElement('span');
+      renderNameNode(nameSpan, winnerId);
+      winEl.appendChild(prefix);
+      winEl.appendChild(nameSpan);
+    } else {
+      winEl.textContent = '⚖️ ROUND DRAW!';
+    }
+
+    const leftSlot = sideToSlot('left');
+    const rightSlot = sideToSlot('right');
+    $('round-banner-sub').textContent = `Score ${match.wins[leftSlot]} : ${match.wins[rightSlot]} • Round ${finishedRound + 1} starting...`;
+    $('round-overlay').classList.remove('hidden');
+
+    roundBannerTimer = setTimeout(() => {
+      $('round-overlay').classList.add('hidden');
+    }, 2300);
+  }
+
   function resolveRoundEnd(winnerSlot) {
     clearQuestionTimers();
     clearInterval(roundTimer);
+    const finishedRound = match.round;
     if (winnerSlot === 'A' || winnerSlot === 'B') {
       match.wins[winnerSlot]++;
     }
@@ -731,14 +762,30 @@
       return;
     }
 
+    if (isHost()) {
+      commitCurrentLog();
+      window.F4TBridge.broadcast({
+        type: 'ROUND_END',
+        finishedRound,
+        winnerSlot,
+        wins: match.wins
+      }, 'TCP');
+    }
+
+    showRoundBanner(finishedRound, winnerSlot);
+
     match.round++;
     match.hp = { A: MAX_HP, B: MAX_HP };
     match.roundTimeLeft = ROUND_DURATION_SEC;
     arena.left.state = 'idle';
     arena.right.state = 'idle';
     updateHUD();
-    startRoundClock();
-    setTimeout(() => nextQuestion(), 900);
+
+    setTimeout(() => {
+      if (room.phase !== 'MATCH') return;
+      startRoundClock();
+      nextQuestion();
+    }, 2400);
   }
 
   function commitCurrentLog() {
@@ -831,24 +878,113 @@
     }
   }
 
+  function stopVictoryCelebration() {
+    if (fireworksRaf) {
+      cancelAnimationFrame(fireworksRaf);
+      fireworksRaf = null;
+    }
+    $('victory-overlay').classList.add('hidden');
+  }
+
+  function startFireworks() {
+    stopVictoryCelebration();
+    $('victory-overlay').classList.remove('hidden');
+
+    const canvas = $('fireworks-canvas');
+    const ctx = canvas.getContext('2d');
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+    resize();
+
+    const colors = ['#fbbf24', '#38bdf8', '#4ade80', '#f43f5e', '#c084fc', '#fb923c'];
+    const sparks = [];
+    let lastBurst = 0;
+
+    const spawnBurst = () => {
+      const cx = (0.15 + Math.random() * 0.7) * canvas.width;
+      const cy = (0.15 + Math.random() * 0.45) * canvas.height;
+      const col = colors[Math.floor(Math.random() * colors.length)];
+      for (let i = 0; i < 42; i++) {
+        const ang = (Math.PI * 2 * i) / 42 + (Math.random() - 0.5) * 0.2;
+        const spd = 1.6 + Math.random() * 4.4;
+        sparks.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.6,
+          r: 2 + Math.random() * 2.2,
+          col,
+          life: 50 + Math.random() * 30,
+          maxLife: 80
+        });
+      }
+    };
+
+    spawnBurst();
+    spawnBurst();
+
+    const step = (now) => {
+      if ($('victory-overlay').classList.contains('hidden')) return;
+      if (canvas.width !== window.innerWidth || canvas.height !== window.innerHeight) resize();
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (now - lastBurst > 520) {
+        spawnBurst();
+        lastBurst = now;
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.vy += 0.06;
+        s.vx *= 0.985;
+        s.life--;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, s.life / s.maxLife);
+        ctx.fillStyle = s.col;
+        ctx.shadowColor = s.col;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        if (s.life <= 0) sparks.splice(i, 1);
+      }
+
+      fireworksRaf = requestAnimationFrame(step);
+    };
+    fireworksRaf = requestAnimationFrame(step);
+  }
+
   function showDuelResult(winnerId) {
     room.phase = 'END';
+    clearTimeout(roundBannerTimer);
+    $('round-overlay').classList.add('hidden');
     $('duel-panel').classList.add('hidden');
     $('stage-badge').classList.add('hidden');
     $('result-panel').classList.remove('hidden');
 
     if (match.mySlot === 'SPEC') {
       $('result-title').textContent = '⚔️ DUEL RESULT';
+      $('victory-heading').textContent = '⚔️ MATCH COMPLETE!';
     } else {
       const myId = match.mySlot === 'A' ? match.aId : match.bId;
-      $('result-title').textContent = myId === winnerId ? '🏆 VICTORY!' : '💀 DEFEAT!';
+      const won = myId === winnerId;
+      $('result-title').textContent = won ? '🏆 VICTORY!' : '💀 DEFEAT!';
+      $('victory-heading').textContent = won ? '🏆 VICTORY!' : '⚔️ MATCH WINNER!';
     }
 
-    if (isHost()) {
-      $('btn-rematch').classList.remove('hidden');
-    } else {
-      $('btn-rematch').classList.add('hidden');
-    }
+    renderNameNode($('victory-winner-name'), winnerId);
+    const leftSlot = sideToSlot('left');
+    const rightSlot = sideToSlot('right');
+    $('victory-score').textContent = `Final Score: ${match.wins[leftSlot]} : ${match.wins[rightSlot]}`;
+
+    // Always allow BOTH players (and spectators) to return to the lobby
+    $('btn-rematch').classList.remove('hidden');
+    startFireworks();
 
     const rows = [
       { id: match.aId, score: match.wins.A, won: winnerId === match.aId },
@@ -886,7 +1022,9 @@
   function resetToLobbyView() {
     clearQuestionTimers();
     clearInterval(roundTimer);
+    clearTimeout(roundBannerTimer);
     cancelCountdown();
+    stopVictoryCelebration();
     room.phase = 'LOBBY';
     room.hostId = null;
     room.myReady = false;
@@ -909,6 +1047,7 @@
       arena.setBreakerHot('right', false);
     }
 
+    $('round-overlay').classList.add('hidden');
     $('result-panel').classList.add('hidden');
     $('review-panel').classList.add('hidden');
     $('copy-fallback-box').classList.add('hidden');
@@ -1121,9 +1260,18 @@
     };
 
     $('btn-rematch').onclick = () => {
-      if (!isHost()) return;
-      bridge.broadcast({ type: 'BACK_TO_LOBBY' }, 'TCP');
-      resetToLobbyView();
+      if (isHost()) {
+        bridge.broadcast({ type: 'BACK_TO_LOBBY' }, 'TCP');
+        resetToLobbyView();
+      } else {
+        resetToLobbyView();
+        sendMyProfile();
+      }
+    };
+
+    $('btn-victory-close').onclick = stopVictoryCelebration;
+    $('victory-overlay').onclick = (e) => {
+      if (e.target === $('victory-overlay')) stopVictoryCelebration();
     };
 
     $('btn-mute').onclick = () => {
@@ -1308,6 +1456,24 @@
           arena.triggerState(slotToSide(data.blockerSlot), 'block', 900);
           audio.block();
         }
+      } else if (data.type === 'ROUND_END' && from === hostId && !isHost() && room.phase === 'MATCH') {
+        clearQuestionTimers();
+        clearInterval(roundTimer);
+        if (data.wins && typeof data.wins === 'object') {
+          match.wins = { A: clampInt(data.wins.A, 0, 5), B: clampInt(data.wins.B, 0, 5) };
+        }
+        const finishedRound = clampInt(data.finishedRound, 1, 10, match.round);
+        const wSlot = data.winnerSlot === 'A' || data.winnerSlot === 'B' ? data.winnerSlot : 'DRAW';
+        showRoundBanner(finishedRound, wSlot);
+        match.round = finishedRound + 1;
+        match.hp = { A: MAX_HP, B: MAX_HP };
+        match.roundTimeLeft = ROUND_DURATION_SEC;
+        arena.left.state = 'idle';
+        arena.right.state = 'idle';
+        updateHUD();
+        setTimeout(() => {
+          if (room.phase === 'MATCH') startRoundClock();
+        }, 2350);
       } else if (data.type === 'MATCH_END' && from === hostId && !isHost()) {
         clearQuestionTimers();
         clearInterval(roundTimer);
@@ -1321,7 +1487,7 @@
         if (match.mySlot === winnerSlot) audio.win();
         showDuelResult(winnerSlot === 'A' ? match.aId : match.bId);
       } else if (data.type === 'BACK_TO_LOBBY' && from === hostId && !isHost()) {
-        resetToLobbyView();
+        if (room.phase !== 'LOBBY') resetToLobbyView();
       }
     });
 
