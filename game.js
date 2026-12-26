@@ -7,6 +7,10 @@
   const CAST_WINDUP_MS = 240;
   const SPEAR_FLIGHT_MS = 1050;
   const QUESTION_TIMEOUT_MS = 14000;
+  const MATCH_COUNTER_BASE = 'https://countapi.mileshilliard.com/api/v1';
+  const MATCH_COUNTER_KEY = 'knowledge_kombat_f4t_matches_v1';
+  const IS_LOCAL_DEV = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+  let totalMatchesPlayed = null;
   const VALID_HEROES = new Set(['arthur', 'sylvana', 'magnus', 'morgana']);
   const VALID_CATEGORIES = new Set([
     'english', 'geography', 'history', 'space', 'science', 'biology', 'general', 'technology'
@@ -489,6 +493,7 @@
     match.roundTimeLeft = ROUND_DURATION_SEC;
     match.currentLog = null;
     match.log = [];
+    match.counterSent = false;
     match.reviewOnlyErrors = false;
 
     arena.setArena(match.arenaId);
@@ -901,6 +906,51 @@
     }, 'TCP');
   }
 
+  function updateMatchesCounterUI() {
+    const el = $('matches-played-value');
+    if (!el) return;
+    if (typeof totalMatchesPlayed === 'number' && Number.isFinite(totalMatchesPlayed)) {
+      el.textContent = totalMatchesPlayed.toLocaleString('en-US');
+    } else {
+      el.textContent = '—';
+    }
+  }
+
+  function fetchMatchesPlayed() {
+    fetch(`${MATCH_COUNTER_BASE}/get/${MATCH_COUNTER_KEY}`, { cache: 'no-store' })
+      .then((res) => {
+        if (res.status === 404) return { value: 0 };
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (data && typeof data.value === 'number' && Number.isFinite(data.value) && data.value >= 0) {
+          totalMatchesPlayed = Math.floor(data.value);
+        }
+        updateMatchesCounterUI();
+      })
+      .catch(() => {
+        updateMatchesCounterUI();
+      });
+  }
+
+  function recordCompletedMatch() {
+    if (match.counterSent || IS_LOCAL_DEV) return;
+    match.counterSent = true;
+    fetch(`${MATCH_COUNTER_BASE}/hit/${MATCH_COUNTER_KEY}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.value === 'number' && Number.isFinite(data.value) && data.value >= 0) {
+          totalMatchesPlayed = Math.floor(data.value);
+          updateMatchesCounterUI();
+          if (window.F4TBridge && window.F4TBridge.inF4T) {
+            window.F4TBridge.broadcast({ type: 'MATCHES_COUNT', value: totalMatchesPlayed }, 'TCP');
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
   function endCurrentMatch(winnerSlot) {
     clearQuestionTimers();
     clearInterval(roundTimer);
@@ -914,6 +964,7 @@
 
     if (isHost()) {
       commitCurrentLog();
+      recordCompletedMatch();
       // Keep log payload safely under F4T's 8KB message limit
       let safeLog = match.log.slice(-30);
       while (safeLog.length > 0 && JSON.stringify(safeLog).length > 6800) {
@@ -1108,6 +1159,7 @@
     $('lobby-panel').classList.remove('hidden');
     updateHUD();
     renderLobby();
+    fetchMatchesPlayed();
   }
 
   // ==================== FIGHT REVIEW & COPY ====================
@@ -1409,6 +1461,14 @@
         room.category = safeCategory(data.category);
         if ($('category-select')) $('category-select').value = room.category;
         if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
+      } else if (data.type === 'MATCHES_COUNT' && from === hostId) {
+        if (typeof data.value === 'number' && Number.isFinite(data.value) && data.value >= 0) {
+          const val = Math.floor(data.value);
+          if (totalMatchesPlayed === null || val >= totalMatchesPlayed) {
+            totalMatchesPlayed = val;
+            updateMatchesCounterUI();
+          }
+        }
       } else if (data.type === 'PLAYER_UPDATE') {
         // Rate limit peer lobby updates (150ms) to prevent UI spam
         const now = Date.now();
@@ -1562,6 +1622,7 @@
       renderLobby();
       sendMyProfile();
     }
+    fetchMatchesPlayed();
   }
 
   window.addEventListener('DOMContentLoaded', init);
