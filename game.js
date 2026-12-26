@@ -8,6 +8,23 @@
   const SPEAR_FLIGHT_MS = 1050;
   const QUESTION_TIMEOUT_MS = 14000;
   const VALID_HEROES = new Set(['arthur', 'sylvana', 'magnus', 'morgana']);
+  const VALID_CATEGORIES = new Set([
+    'english', 'geography', 'history', 'space', 'science', 'biology', 'general', 'technology'
+  ]);
+  const CATEGORY_LABELS = {
+    english: '🇬🇧 ENGLISH',
+    geography: '🌍 GEOGRAPHY',
+    history: '🏛️ HISTORY',
+    space: '🚀 SPACE',
+    science: '⚗️ SCIENCE',
+    biology: '🧬 BIOLOGY',
+    general: '💡 GENERAL',
+    technology: '💻 TECH & IT'
+  };
+
+  function safeCategory(cat) {
+    return typeof cat === 'string' && VALID_CATEGORIES.has(cat) ? cat : 'english';
+  }
 
   const HERO_COLORS = {
     arthur: '#38b6ff',
@@ -86,7 +103,7 @@
   const $ = (id) => document.getElementById(id);
 
   let arena = null;
-  let questionDeck = [];
+  const questionDecks = {};
   let qTimeout = null;
   let flightTimer = null;
   let windupTimer = null;
@@ -102,6 +119,7 @@
     players: {},    // id -> { id, hero, ready, seenViaMsg }
     myHero: 'arthur',
     myReady: false,
+    category: 'english',
     hostId: null    // Whoever clicks START becomes the active match host
   };
 
@@ -111,6 +129,7 @@
     aHero: 'arthur',
     bHero: 'morgana',
     mySlot: 'SPEC', // 'A' | 'B' | 'SPEC'
+    category: 'english',
     arenaId: 'academy_courtyard',
     hp: { A: MAX_HP, B: MAX_HP },
     wins: { A: 0, B: 0 },
@@ -143,15 +162,25 @@
     return window.F4TBridge.me.id === getHostId();
   }
 
-  function drawNextQuestion() {
-    if (questionDeck.length === 0) {
-      questionDeck = window.F4T_QUESTIONS.slice();
-      for (let i = questionDeck.length - 1; i > 0; i--) {
+  function getPoolForCategory(cat) {
+    const bank = window.F4T_CATEGORY_BANK || {};
+    return Array.isArray(bank[cat]) ? bank[cat] : [];
+  }
+
+  function drawFromDeck(cat) {
+    if (!questionDecks[cat] || questionDecks[cat].length === 0) {
+      const pool = getPoolForCategory(cat).slice();
+      for (let i = pool.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [questionDeck[i], questionDeck[j]] = [questionDeck[j], questionDeck[i]];
+        [pool[i], pool[j]] = [pool[j], pool[i]];
       }
+      questionDecks[cat] = pool;
     }
-    return questionDeck.pop();
+    return questionDecks[cat].pop();
+  }
+
+  function drawNextQuestion() {
+    return drawFromDeck(safeCategory(match.category));
   }
 
   function shuffleQuestion(raw) {
@@ -342,6 +371,11 @@
       startBtn.textContent = `START (${readyList.length}/2 READY)`;
     }
 
+    if (room.phase === 'LOBBY' && $('category-select')) {
+      $('category-select').value = room.category;
+      $('category-select').disabled = !bridge.inF4T;
+    }
+
     if (room.phase === 'LOBBY' && arena) {
       arena.left.state = 'idle';
       arena.right.state = 'idle';
@@ -383,6 +417,9 @@
     const readyPlayers = Object.values(room.players).filter((p) => p.ready);
     if (readyPlayers.length < 2) return;
 
+    const loader = window.F4TQuestionLoader;
+    const preloadPromise = loader ? loader.ensureReadyForStart(safeCategory(room.category)) : Promise.resolve();
+
     let step = 3;
     $('lobby-status').textContent = `Starting in ${step}...`;
     window.F4TBridge.broadcast({ type: 'COUNTDOWN', step }, 'TCP');
@@ -394,15 +431,24 @@
         window.F4TBridge.broadcast({ type: 'COUNTDOWN', step }, 'TCP');
       } else {
         cancelCountdown();
-        launchDuelMatch();
+        launchDuelMatch(preloadPromise);
       }
     }, 500);
   }
 
-  function launchDuelMatch() {
+  async function launchDuelMatch(preloadPromise) {
     if (!isHost()) return;
     const readyPlayers = Object.values(room.players).filter((p) => p.ready);
     if (readyPlayers.length < 2) return;
+
+    const cat = safeCategory(room.category);
+    try {
+      if (preloadPromise) await preloadPromise;
+      else if (window.F4TQuestionLoader) await window.F4TQuestionLoader.ensureReadyForStart(cat);
+    } catch (e) {
+      $('lobby-status').textContent = 'Failed to load questions. Please try again.';
+      return;
+    }
 
     const pA = readyPlayers[0];
     const pB = readyPlayers[1];
@@ -414,6 +460,7 @@
       bId: pB.id,
       aHero: safeHero(pA.hero),
       bHero: safeHero(pB.hero),
+      category: cat,
       arenaId
     };
 
@@ -433,6 +480,7 @@
     match.aHero = safeHero(data.aHero);
     match.bHero = safeHero(data.bHero);
     match.mySlot = myId === data.aId ? 'A' : (myId === data.bId ? 'B' : 'SPEC');
+    match.category = safeCategory(data.category);
     match.arenaId = typeof data.arenaId === 'string' ? data.arenaId : 'academy_courtyard';
     match.hp = { A: MAX_HP, B: MAX_HP };
     match.wins = { A: 0, B: 0 };
@@ -454,8 +502,12 @@
     $('duel-panel').classList.remove('hidden');
 
     const badge = $('stage-badge');
+    const catLabel = CATEGORY_LABELS[match.category] || '🇬🇧 ENGLISH';
     if (match.mySlot === 'SPEC') {
-      badge.textContent = '👁️ SPECTATOR • 1v1 LIVE';
+      badge.textContent = `👁️ SPECTATOR • ${catLabel}`;
+      badge.classList.remove('hidden');
+    } else if (match.category !== 'english') {
+      badge.textContent = catLabel;
       badge.classList.remove('hidden');
     } else {
       badge.classList.add('hidden');
@@ -1174,6 +1226,7 @@
     const labelB = match.mySlot === 'B' ? `YOU (${match.bHero.toUpperCase()})` : (match.mySlot === 'SPEC' ? `Player 2 (${match.bHero.toUpperCase()})` : `OPPONENT (${match.bHero.toUpperCase()})`);
     const lines = [
       `KNOWLEDGE KOMBAT — FIGHT REVIEW`,
+      `Topic: ${CATEGORY_LABELS[match.category] || 'English Language'}`,
       `Score: ${labelA} ${match.wins.A} : ${match.wins.B} ${labelB}`,
       `----------------------------------------`
     ];
@@ -1246,6 +1299,13 @@
       room.myReady = !room.myReady;
       renderLobby();
       sendMyProfile();
+    };
+
+    $('category-select').onchange = (e) => {
+      if (room.phase !== 'LOBBY' || !bridge.inF4T) return;
+      room.category = safeCategory(e.target.value);
+      if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
+      bridge.broadcast({ type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
     };
 
     $('btn-start').onclick = () => {
@@ -1345,6 +1405,10 @@
           room.hostId = from;
           cancelCountdown();
         }
+      } else if (data.type === 'CATEGORY_UPDATE' && room.phase === 'LOBBY') {
+        room.category = safeCategory(data.category);
+        if ($('category-select')) $('category-select').value = room.category;
+        if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
       } else if (data.type === 'PLAYER_UPDATE') {
         // Rate limit peer lobby updates (150ms) to prevent UI spam
         const now = Date.now();
@@ -1362,6 +1426,9 @@
         if (room.phase === 'LOBBY') renderLobby();
         if (isNewPeer && from !== bridge.me.id) {
           bridge.send(from, { type: 'PLAYER_UPDATE', hero: room.myHero, ready: room.myReady }, 'TCP');
+          if (room.category !== 'english') {
+            bridge.send(from, { type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
+          }
         }
       } else if (data.type === 'COUNTDOWN' && from === hostId && !isHost() && room.phase === 'LOBBY') {
         const s = clampInt(data.step, 1, 5, 1);

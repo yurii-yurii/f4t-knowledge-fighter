@@ -1,7 +1,10 @@
 // Free4Talk External App Bridge (Hardened window.postMessage protocol)
 // Supports https://www.free4talk.com and https://free4talk.com + strict validation.
 (function () {
-  const ALLOWED_ORIGINS = ['https://www.free4talk.com', 'https://free4talk.com'];
+  const isLocalDev = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+  const ALLOWED_ORIGINS = isLocalDev
+    ? ['https://www.free4talk.com', 'https://free4talk.com', window.location.origin]
+    : ['https://www.free4talk.com', 'https://free4talk.com'];
   const SAFE_ID_RE = /^[a-zA-Z0-9_.:-]{1,96}$/;
 
   function detectParentOrigin() {

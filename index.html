@@ -625,6 +625,32 @@
       color: #94a3b8;
       font-weight: 700;
     }
+    .topic-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .topic-label {
+      font-size: 11px;
+      font-weight: 800;
+      color: #94a3b8;
+      white-space: nowrap;
+    }
+    .category-select {
+      flex: 1;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-weight: 700;
+      outline: none;
+      cursor: pointer;
+    }
+    .category-select:focus {
+      border-color: #fbbf24;
+    }
   </style>
 </head>
 <body>
@@ -686,6 +712,20 @@
         <button class="hero-chip" data-hero="morgana"><span class="dot" style="background:#c44dff"></span> MORGANA</button>
       </div>
 
+      <div class="topic-row">
+        <label for="category-select" class="topic-label">TOPIC:</label>
+        <select id="category-select" class="category-select">
+          <option value="english" selected>🇬🇧 English Language</option>
+          <option value="geography">🌍 Geography</option>
+          <option value="history">🏛️ History</option>
+          <option value="space">🚀 Space</option>
+          <option value="science">⚗️ Science</option>
+          <option value="biology">🧬 Biology</option>
+          <option value="general">💡 General Knowledge</option>
+          <option value="technology">💻 Tech &amp; IT</option>
+        </select>
+      </div>
+
       <div class="btn-row">
         <button id="btn-ready" class="primary-btn">READY</button>
         <button id="btn-start" class="start-btn" disabled>START (NEED 2 READY)</button>
@@ -739,9 +779,9 @@
     </div>
   </div>
 
-  <script src="./f4tBridge.js?v=21"></script>
-  <script src="./questions.js?v=21"></script>
-  <script src="./pixelArt.js?v=21"></script>
-  <script src="./game.js?v=21"></script>
+  <script src="./f4tBridge.js?v=24"></script>
+  <script src="./questions.js?v=25"></script>
+  <script src="./pixelArt.js?v=24"></script>
+  <script src="./game.js?v=24"></script>
 </body>
 </html>
