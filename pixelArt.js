@@ -1,4 +1,4 @@
-// Lightweight 2D Vector/Canvas Renderer: 3 Procedural Arenas + 4 Posed Heroes + VFX (0 external image assets)
+// Lightweight 2D Canvas Renderer: 3 JPEG Arenas + 4 PNG Sprite-Sheet Heroes + VFX
 (function () {
   const ARENA_IDS = ['academy_courtyard', 'enchanted_forest', 'volcanic_citadel'];
 

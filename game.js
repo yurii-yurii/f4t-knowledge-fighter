@@ -3,7 +3,7 @@
   const MAX_HP = 100;
   const BASE_DAMAGE = 14;
   const BEST_OF_WINS = 2;
-  const ROUND_DURATION_SEC = 90;
+  const ROUND_DURATION_SEC = 120;
   const CAST_WINDUP_MS = 240;
   const SPEAR_FLIGHT_MS = 1050;
   const QUESTION_TIMEOUT_MS = 14000;
@@ -649,7 +649,6 @@
     if (slot === match.mySlot) {
       const btns = document.querySelectorAll('.opt-btn');
       if (btns[idx]) btns[idx].classList.add(isCorrect ? 'correct' : 'wrong');
-      if (!isCorrect && btns[match.currentQ.c]) btns[match.currentQ.c].classList.add('correct');
       if (!isCorrect) audio.wrong();
     }
 
@@ -672,6 +671,14 @@
       }
       if (match.answered.A && match.answered.B && !match.firstHit) {
         commitCurrentLog();
+        const btns = document.querySelectorAll('.opt-btn');
+        btns.forEach((b) => { b.disabled = true; b.classList.remove('selected'); });
+        if (btns[match.currentQ.c]) btns[match.currentQ.c].classList.add('correct');
+        window.F4TBridge.broadcast({
+          type: 'EVT',
+          kind: 'REVEAL',
+          correctIdx: match.currentQ.c
+        }, 'TCP');
         setTimeout(() => nextQuestion(), 850);
       }
       return;
@@ -856,7 +863,9 @@
     if (isHost() && match.currentQ) {
       commitCurrentLog();
       // Reveal correct answer only AFTER the flight/block window has closed
-      document.querySelectorAll('.opt-btn').forEach((b) => (b.disabled = true));
+      const btns = document.querySelectorAll('.opt-btn');
+      btns.forEach((b) => { b.disabled = true; b.classList.remove('selected'); });
+      if (btns[match.currentQ.c]) btns[match.currentQ.c].classList.add('correct');
       window.F4TBridge.broadcast({
         type: 'EVT',
         kind: 'REVEAL',
@@ -1473,7 +1482,7 @@
         // Rate limit peer lobby updates (150ms) to prevent UI spam
         const now = Date.now();
         const prev = lastUpdateByPeer.get(from) || 0;
-        if (now - prev < 120) return;
+        if (now - prev < 150) return;
         lastUpdateByPeer.set(from, now);
 
         const isNewPeer = !room.players[from] || !room.players[from].seenViaMsg;
