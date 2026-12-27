@@ -7,6 +7,7 @@
   const CAST_WINDUP_MS = 240;
   const SPEAR_FLIGHT_MS = 1050;
   const QUESTION_TIMEOUT_MS = 14000;
+  const DISCONNECT_GRACE_MS = 7000;
   const MATCH_COUNTER_BASE = 'https://countapi.mileshilliard.com/api/v1';
   const MATCH_COUNTER_KEY = 'knowledge_kombat_f4t_matches_v1';
   const IS_LOCAL_DEV = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
@@ -111,10 +112,14 @@
   let qTimeout = null;
   let flightTimer = null;
   let windupTimer = null;
+  let nextQTimer = null;
   let speedTickTimer = null;
   let roundTimer = null;
+  let roundNextTimer = null;
   let countdownTimer = null;
   let roundBannerTimer = null;
+  let disconnectTimer = null;
+  let disconnectSlot = null;
   let fireworksRaf = null;
   const lastUpdateByPeer = new Map();
 
@@ -140,6 +145,7 @@
     streak: { A: 0, B: 0 },
     round: 1,
     roundTimeLeft: ROUND_DURATION_SEC,
+    qSeq: 0,
     currentQ: null,
     qStartAt: 0,
     qSentAt: 0,
@@ -152,8 +158,13 @@
   };
 
   function getHostId() {
-    if (room.hostId && window.F4TBridge.isSafeId(room.hostId)) return room.hostId;
     const list = window.F4TBridge.participants || [];
+    if (room.hostId && window.F4TBridge.isSafeId(room.hostId)) {
+      if (room.phase !== 'LOBBY' || list.length === 0 || list.some((p) => p.id === room.hostId)) {
+        return room.hostId;
+      }
+      room.hostId = null;
+    }
     const owner = list.find((p) => p.role === 'OWNER');
     if (owner) return owner.id;
     if (list.length > 0) {
@@ -473,9 +484,21 @@
     nextQuestion();
   }
 
+  function clearDisconnectTimer() {
+    if (disconnectTimer) {
+      clearTimeout(disconnectTimer);
+      disconnectTimer = null;
+    }
+    disconnectSlot = null;
+  }
+
   function applyMatchStart(data) {
     if (!window.F4TBridge.isSafeId(data.aId) || !window.F4TBridge.isSafeId(data.bId)) return;
     cancelCountdown();
+    clearQuestionTimers();
+    clearTimeout(roundNextTimer);
+    roundNextTimer = null;
+    clearDisconnectTimer();
     room.phase = 'MATCH';
 
     const myId = window.F4TBridge.me.id;
@@ -491,11 +514,13 @@
     match.streak = { A: 0, B: 0 };
     match.round = 1;
     match.roundTimeLeft = ROUND_DURATION_SEC;
+    match.qSeq = 0;
     match.currentLog = null;
     match.log = [];
     match.counterSent = false;
     match.reviewOnlyErrors = false;
 
+    arena.clearCombatEffects();
     arena.setArena(match.arenaId);
     arena.left.state = 'idle';
     arena.right.state = 'idle';
@@ -526,7 +551,13 @@
     clearTimeout(qTimeout);
     clearTimeout(flightTimer);
     clearTimeout(windupTimer);
+    clearTimeout(nextQTimer);
     clearInterval(speedTickTimer);
+    qTimeout = null;
+    flightTimer = null;
+    windupTimer = null;
+    nextQTimer = null;
+    speedTickTimer = null;
   }
 
   function startRoundClock() {
@@ -615,7 +646,7 @@
       match.answered[match.mySlot] = true;
       btn.classList.add('selected');
       $('duel-status').textContent = '⏳ Sending answer...';
-      window.F4TBridge.send(getHostId(), { type: 'ANS', idx, elapsed }, 'TCP');
+      window.F4TBridge.send(getHostId(), { type: 'ANS', qId: match.qSeq, idx, elapsed }, 'TCP');
       return;
     }
 
@@ -661,6 +692,7 @@
         window.F4TBridge.send(wrongPlayerId, {
           type: 'EVT',
           kind: 'WRONG',
+          qId: match.qSeq,
           wrongSlot: slot,
           idx,
           streak: match.streak
@@ -677,9 +709,11 @@
         window.F4TBridge.broadcast({
           type: 'EVT',
           kind: 'REVEAL',
+          qId: match.qSeq,
           correctIdx: match.currentQ.c
         }, 'TCP');
-        setTimeout(() => nextQuestion(), 850);
+        clearTimeout(nextQTimer);
+        nextQTimer = setTimeout(() => nextQuestion(), 850);
       }
       return;
     }
@@ -692,18 +726,27 @@
     if (!match.firstHit) {
       const { mult } = getSpeedMultiplier(clampedElapsed / 1000);
       const rawDmg = Math.round(BASE_DAMAGE * mult);
-      match.firstHit = { casterSlot: slot, rawDmg, finalDmg: rawDmg, isGuardBreak, blocked: false };
+      match.firstHit = {
+        qId: match.qSeq,
+        casterSlot: slot,
+        rawDmg,
+        finalDmg: rawDmg,
+        isGuardBreak,
+        blocked: false,
+        impactApplied: false
+      };
       if (match.currentLog) {
         match.currentLog.first = slot;
         match.currentLog.gb = isGuardBreak;
       }
 
-      launchAttack(slot, isGuardBreak);
+      launchAttack(slot, isGuardBreak, match.firstHit);
 
       // NEVER send correctIdx in CAST while the opponent can still answer to block!
       window.F4TBridge.broadcast({
         type: 'EVT',
         kind: 'CAST',
+        qId: match.qSeq,
         casterSlot: slot,
         rawDmg,
         isGuardBreak,
@@ -732,6 +775,7 @@
         window.F4TBridge.broadcast({
           type: 'EVT',
           kind: 'BLOCK',
+          qId: match.qSeq,
           blockerSlot: slot,
           finalDmg: blockedDmg,
           streak: match.streak
@@ -740,45 +784,54 @@
     }
   }
 
-  function launchAttack(casterSlot, isGuardBreak) {
-    const targetSlot = casterSlot === 'A' ? 'B' : 'A';
-    const casterSide = slotToSide(casterSlot);
+  function applyHitImpact(hitRef) {
+    if (!hitRef || hitRef.impactApplied || room.phase !== 'MATCH') return;
+    if (hitRef.qId !== match.qSeq) return;
+    hitRef.impactApplied = true;
+
+    const targetSlot = hitRef.casterSlot === 'A' ? 'B' : 'A';
     const targetSide = slotToSide(targetSlot);
+    const hero = hitRef.casterSlot === 'A' ? match.aHero : match.bHero;
+    const dmg = clampInt(hitRef.finalDmg, 0, 50, BASE_DAMAGE);
+    match.hp[targetSlot] = Math.max(0, match.hp[targetSlot] - dmg);
+    arena.triggerState(targetSide, match.hp[targetSlot] <= 0 ? 'ko' : 'hit', 420);
+
+    let label = `-${dmg}`;
+    let labelColor = '#f43f5e';
+    if (hitRef.isGuardBreak) {
+      label = `GUARD BREAK! -${dmg}`;
+      labelColor = '#ffe07d';
+      audio.guardBreak();
+    } else if (hitRef.blocked) {
+      label = `BLOCK -${dmg}`;
+      labelColor = '#38bdf8';
+      audio.block();
+    } else {
+      audio.hit();
+    }
+
+    arena.spawnImpact(
+      targetSide,
+      HERO_COLORS[hero] || '#38b6ff',
+      hitRef.isGuardBreak,
+      label,
+      labelColor
+    );
+    updateHUD();
+  }
+
+  function launchAttack(casterSlot, isGuardBreak, hitRef) {
+    const casterSide = slotToSide(casterSlot);
     const hero = casterSlot === 'A' ? match.aHero : match.bHero;
+    const expectedQId = hitRef ? hitRef.qId : match.qSeq;
 
     arena.triggerState(casterSide, 'cast', 360);
     audio.cast();
 
     windupTimer = setTimeout(() => {
-      if (room.phase !== 'MATCH') return;
+      if (room.phase !== 'MATCH' || match.qSeq !== expectedQId) return;
       arena.spawnProjectile(casterSide, hero, SPEAR_FLIGHT_MS, isGuardBreak, () => {
-        const hitInfo = match.firstHit || { finalDmg: BASE_DAMAGE, isGuardBreak: false, blocked: false };
-        const dmg = clampInt(hitInfo.finalDmg, 0, 50, BASE_DAMAGE);
-        match.hp[targetSlot] = Math.max(0, match.hp[targetSlot] - dmg);
-        arena.triggerState(targetSide, match.hp[targetSlot] <= 0 ? 'ko' : 'hit', 420);
-
-        let label = `-${dmg}`;
-        let labelColor = '#f43f5e';
-        if (hitInfo.isGuardBreak) {
-          label = `GUARD BREAK! -${dmg}`;
-          labelColor = '#ffe07d';
-          audio.guardBreak();
-        } else if (hitInfo.blocked) {
-          label = `BLOCK -${dmg}`;
-          labelColor = '#38bdf8';
-          audio.block();
-        } else {
-          audio.hit();
-        }
-
-        arena.spawnImpact(
-          targetSide,
-          HERO_COLORS[hero] || '#38b6ff',
-          hitInfo.isGuardBreak,
-          label,
-          labelColor
-        );
-        updateHUD();
+        applyHitImpact(hitRef || match.firstHit);
       });
     }, CAST_WINDUP_MS);
   }
@@ -814,6 +867,9 @@
   function resolveRoundEnd(winnerSlot) {
     clearQuestionTimers();
     clearInterval(roundTimer);
+    clearTimeout(roundNextTimer);
+    roundNextTimer = null;
+    if (arena) arena.clearCombatEffects();
     const finishedRound = match.round;
     if (winnerSlot === 'A' || winnerSlot === 'B') {
       match.wins[winnerSlot]++;
@@ -845,7 +901,8 @@
     arena.right.state = 'idle';
     updateHUD();
 
-    setTimeout(() => {
+    roundNextTimer = setTimeout(() => {
+      roundNextTimer = null;
       if (room.phase !== 'MATCH') return;
       startRoundClock();
       nextQuestion();
@@ -860,6 +917,10 @@
 
   function finishQuestionCycle() {
     if (room.phase !== 'MATCH') return;
+    // Guarantee damage is applied even if rAF was throttled in a background tab
+    if (match.firstHit && !match.firstHit.impactApplied) {
+      applyHitImpact(match.firstHit);
+    }
     if (isHost() && match.currentQ) {
       commitCurrentLog();
       // Reveal correct answer only AFTER the flight/block window has closed
@@ -869,6 +930,7 @@
       window.F4TBridge.broadcast({
         type: 'EVT',
         kind: 'REVEAL',
+        qId: match.qSeq,
         correctIdx: match.currentQ.c
       }, 'TCP');
     }
@@ -878,7 +940,8 @@
       return;
     }
     if (isHost()) {
-      setTimeout(() => nextQuestion(), 550);
+      clearTimeout(nextQTimer);
+      nextQTimer = setTimeout(() => nextQuestion(), 550);
     }
   }
 
@@ -887,6 +950,7 @@
     commitCurrentLog();
     const raw = drawNextQuestion();
     const q = shuffleQuestion(raw);
+    match.qSeq++;
     match.qSentAt = Date.now();
     match.currentLog = {
       r: match.round,
@@ -905,6 +969,7 @@
 
     window.F4TBridge.broadcast({
       type: 'Q',
+      qId: match.qSeq,
       p: q.p,
       o: q.o,
       round: match.round,
@@ -960,9 +1025,14 @@
       .catch(() => {});
   }
 
-  function endCurrentMatch(winnerSlot) {
+  function endCurrentMatch(winnerSlot, reason = 'normal') {
+    const safeReason = reason === 'forfeit' ? 'forfeit' : 'normal';
     clearQuestionTimers();
     clearInterval(roundTimer);
+    clearTimeout(roundNextTimer);
+    roundNextTimer = null;
+    clearDisconnectTimer();
+    if (arena) arena.clearCombatEffects();
 
     const loserSlot = winnerSlot === 'A' ? 'B' : 'A';
     const winnerId = winnerSlot === 'A' ? match.aId : match.bId;
@@ -973,7 +1043,9 @@
 
     if (isHost()) {
       commitCurrentLog();
-      recordCompletedMatch();
+      if (safeReason !== 'forfeit' || match.wins.A + match.wins.B > 0) {
+        recordCompletedMatch();
+      }
       // Keep log payload safely under F4T's 8KB message limit
       let safeLog = match.log.slice(-30);
       while (safeLog.length > 0 && JSON.stringify(safeLog).length > 6800) {
@@ -984,9 +1056,10 @@
         winnerId,
         winsA: match.wins.A,
         winsB: match.wins.B,
+        reason: safeReason,
         log: safeLog
       }, 'TCP');
-      showDuelResult(winnerId);
+      showDuelResult(winnerId, safeReason);
     }
   }
 
@@ -1071,28 +1144,37 @@
     fireworksRaf = requestAnimationFrame(step);
   }
 
-  function showDuelResult(winnerId) {
+  function showDuelResult(winnerId, reason = 'normal') {
+    const isForfeit = reason === 'forfeit';
     room.phase = 'END';
     clearTimeout(roundBannerTimer);
+    clearDisconnectTimer();
     $('round-overlay').classList.add('hidden');
     $('duel-panel').classList.add('hidden');
     $('stage-badge').classList.add('hidden');
     $('result-panel').classList.remove('hidden');
 
     if (match.mySlot === 'SPEC') {
-      $('result-title').textContent = '⚔️ DUEL RESULT';
-      $('victory-heading').textContent = '⚔️ MATCH COMPLETE!';
+      $('result-title').textContent = isForfeit ? '⚠️ OPPONENT LEFT' : '⚔️ DUEL RESULT';
+      $('victory-heading').textContent = isForfeit ? '⚠️ OPPONENT LEFT' : '⚔️ MATCH COMPLETE!';
     } else {
       const myId = match.mySlot === 'A' ? match.aId : match.bId;
       const won = myId === winnerId;
-      $('result-title').textContent = won ? '🏆 VICTORY!' : '💀 DEFEAT!';
-      $('victory-heading').textContent = won ? '🏆 VICTORY!' : '⚔️ MATCH WINNER!';
+      if (isForfeit) {
+        $('result-title').textContent = won ? '🏆 WIN BY FORFEIT!' : '🚪 DISCONNECTED';
+        $('victory-heading').textContent = won ? '🏆 WIN BY FORFEIT!' : '🚪 DISCONNECTED';
+      } else {
+        $('result-title').textContent = won ? '🏆 VICTORY!' : '💀 DEFEAT!';
+        $('victory-heading').textContent = won ? '🏆 VICTORY!' : '⚔️ MATCH WINNER!';
+      }
     }
 
     renderNameNode($('victory-winner-name'), winnerId);
     const leftSlot = sideToSlot('left');
     const rightSlot = sideToSlot('right');
-    $('victory-score').textContent = `Final Score: ${match.wins[leftSlot]} : ${match.wins[rightSlot]}`;
+    $('victory-score').textContent = isForfeit
+      ? `Opponent left • Score ${match.wins[leftSlot]} : ${match.wins[rightSlot]}`
+      : `Final Score: ${match.wins[leftSlot]} : ${match.wins[rightSlot]}`;
 
     // Always allow BOTH players (and spectators) to return to the lobby
     $('btn-rematch').classList.remove('hidden');
@@ -1115,7 +1197,7 @@
       leftSpan.style.gap = '4px';
 
       const iconSpan = document.createElement('span');
-      iconSpan.textContent = row.won ? '🏆' : '⚔️';
+      iconSpan.textContent = row.won ? '🏆' : (isForfeit ? '🚪' : '⚔️');
       leftSpan.appendChild(iconSpan);
 
       const nameSpan = document.createElement('span');
@@ -1123,7 +1205,8 @@
       leftSpan.appendChild(nameSpan);
 
       const statsSpan = document.createElement('span');
-      statsSpan.textContent = `${row.won ? 'WINNER' : 'RUNNER-UP'} (${row.score} rounds)`;
+      const roleText = row.won ? 'WINNER' : (isForfeit ? 'LEFT MATCH' : 'RUNNER-UP');
+      statsSpan.textContent = `${roleText} (${row.score} rounds)`;
 
       div.appendChild(leftSpan);
       div.appendChild(statsSpan);
@@ -1134,7 +1217,10 @@
   function resetToLobbyView() {
     clearQuestionTimers();
     clearInterval(roundTimer);
+    clearTimeout(roundNextTimer);
+    roundNextTimer = null;
     clearTimeout(roundBannerTimer);
+    clearDisconnectTimer();
     cancelCountdown();
     stopVictoryCelebration();
     room.phase = 'LOBBY';
@@ -1147,8 +1233,10 @@
     match.streak = { A: 0, B: 0 };
     match.round = 1;
     match.roundTimeLeft = ROUND_DURATION_SEC;
+    match.qSeq = 0;
 
     if (arena) {
+      arena.clearCombatEffects();
       arena.left.state = 'idle';
       arena.right.state = 'idle';
       arena.left.timer = 0;
@@ -1443,11 +1531,35 @@
         sendMyProfile();
       } else if (room.phase === 'MATCH' && isHost()) {
         const ids = new Set(bridge.participants.map((p) => p.id));
-        if (!ids.has(match.aId) && ids.has(match.bId)) {
-          endCurrentMatch('B');
-        } else if (!ids.has(match.bId) && ids.has(match.aId)) {
-          endCurrentMatch('A');
+        // Ignore empty or clearly incomplete snapshots (e.g. missing host itself)
+        if (ids.size === 0 || !ids.has(bridge.me.id)) return;
+
+        const hasA = ids.has(match.aId);
+        const hasB = ids.has(match.bId);
+        if (hasA && hasB) {
+          clearDisconnectTimer();
+          return;
         }
+        if (!hasA && !hasB) return;
+
+        const missingSlot = !hasA ? 'A' : 'B';
+        const winnerSlot = missingSlot === 'A' ? 'B' : 'A';
+        if (disconnectTimer && disconnectSlot === missingSlot) return;
+
+        clearDisconnectTimer();
+        disconnectSlot = missingSlot;
+        disconnectTimer = setTimeout(() => {
+          disconnectTimer = null;
+          disconnectSlot = null;
+          if (room.phase !== 'MATCH' || !isHost()) return;
+          const latestIds = new Set(bridge.participants.map((p) => p.id));
+          if (latestIds.size === 0 || !latestIds.has(bridge.me.id)) return;
+          const missingId = missingSlot === 'A' ? match.aId : match.bId;
+          const winnerId = winnerSlot === 'A' ? match.aId : match.bId;
+          if (!latestIds.has(missingId) && latestIds.has(winnerId)) {
+            endCurrentMatch(winnerSlot, 'forfeit');
+          }
+        }, DISCONNECT_GRACE_MS);
       }
     });
 
@@ -1460,9 +1572,10 @@
       const hostId = getHostId();
 
       if (data.type === 'CLAIM_HOST') {
-        // Only accept host claim in LOBBY from a known room participant when >=2 are ready
-        const readyCount = Object.values(room.players).filter((p) => p.ready).length;
-        if (room.phase === 'LOBBY' && readyCount >= 2 && room.players[from]) {
+        // Accept host claim in LOBBY from any known participant; deterministic tie-break on simultaneous START
+        const known = !!room.players[from] || bridge.participants.some((p) => p.id === from);
+        if (room.phase === 'LOBBY' && known) {
+          if (countdownTimer && from > bridge.me.id) return;
           room.hostId = from;
           cancelCountdown();
         }
@@ -1506,6 +1619,7 @@
         applyMatchStart(data);
       } else if (data.type === 'Q' && from === hostId && !isHost() && room.phase === 'MATCH') {
         if (typeof data.p !== 'string' || !Array.isArray(data.o) || data.o.length < 2) return;
+        match.qSeq = typeof data.qId === 'number' ? clampInt(data.qId, 0, 100000, match.qSeq + 1) : (match.qSeq + 1);
         match.round = clampInt(data.round, 1, 10, match.round);
         match.roundTimeLeft = clampInt(data.roundTimeLeft, 0, ROUND_DURATION_SEC, ROUND_DURATION_SEC);
         if (data.hp && typeof data.hp === 'object') {
@@ -1520,23 +1634,27 @@
         updateHUD();
         showQuestion({ p: data.p, o: data.o, c: -1 });
       } else if (data.type === 'ANS' && isHost() && room.phase === 'MATCH') {
+        if (typeof data.qId === 'number' && data.qId !== match.qSeq) return;
         const senderSlot = from === match.aId ? 'A' : (from === match.bId ? 'B' : null);
         if (senderSlot) handleAnswer(senderSlot, data.idx, data.elapsed);
       } else if (data.type === 'EVT' && from === hostId && !isHost() && room.phase === 'MATCH') {
+        if (typeof data.qId === 'number' && data.qId !== match.qSeq) return;
         if (data.kind === 'CAST' && (data.casterSlot === 'A' || data.casterSlot === 'B')) {
           const rawDmg = clampInt(data.rawDmg, 0, 50, BASE_DAMAGE);
           match.firstHit = {
+            qId: match.qSeq,
             casterSlot: data.casterSlot,
             rawDmg,
             finalDmg: rawDmg,
             isGuardBreak: !!data.isGuardBreak,
-            blocked: false
+            blocked: false,
+            impactApplied: false
           };
           if (data.streak && typeof data.streak === 'object') {
             match.streak = { A: clampInt(data.streak.A, 0, 3), B: clampInt(data.streak.B, 0, 3) };
             updateHUD();
           }
-          launchAttack(data.casterSlot, !!data.isGuardBreak);
+          launchAttack(data.casterSlot, !!data.isGuardBreak, match.firstHit);
           // Only highlight our OWN picked button green if we were the caster; never reveal opponent's answer!
           if (data.casterSlot === match.mySlot && match.myPickedIdx >= 0) {
             const btns = document.querySelectorAll('.opt-btn');
@@ -1595,6 +1713,9 @@
       } else if (data.type === 'ROUND_END' && from === hostId && !isHost() && room.phase === 'MATCH') {
         clearQuestionTimers();
         clearInterval(roundTimer);
+        clearTimeout(roundNextTimer);
+        roundNextTimer = null;
+        if (arena) arena.clearCombatEffects();
         if (data.wins && typeof data.wins === 'object') {
           match.wins = { A: clampInt(data.wins.A, 0, 5), B: clampInt(data.wins.B, 0, 5) };
         }
@@ -1607,21 +1728,27 @@
         arena.left.state = 'idle';
         arena.right.state = 'idle';
         updateHUD();
-        setTimeout(() => {
+        roundNextTimer = setTimeout(() => {
+          roundNextTimer = null;
           if (room.phase === 'MATCH') startRoundClock();
         }, 2350);
       } else if (data.type === 'MATCH_END' && from === hostId && !isHost()) {
         clearQuestionTimers();
         clearInterval(roundTimer);
+        clearTimeout(roundNextTimer);
+        roundNextTimer = null;
+        clearDisconnectTimer();
+        if (arena) arena.clearCombatEffects();
         if (typeof data.winsA === 'number') match.wins.A = clampInt(data.winsA, 0, 5);
         if (typeof data.winsB === 'number') match.wins.B = clampInt(data.winsB, 0, 5);
         if (Array.isArray(data.log)) match.log = sanitizeLog(data.log);
+        const reason = data.reason === 'forfeit' ? 'forfeit' : 'normal';
         const winnerSlot = data.winnerId === match.aId ? 'A' : 'B';
         const loserSlot = winnerSlot === 'A' ? 'B' : 'A';
         arena.triggerState(slotToSide(winnerSlot), 'victory', 4000);
         arena.triggerState(slotToSide(loserSlot), 'ko', 4000);
         if (match.mySlot === winnerSlot) audio.win();
-        showDuelResult(winnerSlot === 'A' ? match.aId : match.bId);
+        showDuelResult(winnerSlot === 'A' ? match.aId : match.bId, reason);
       } else if (data.type === 'BACK_TO_LOBBY' && from === hostId && !isHost()) {
         if (room.phase !== 'LOBBY') resetToLobbyView();
       }

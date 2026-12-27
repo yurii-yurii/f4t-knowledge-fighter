@@ -130,6 +130,11 @@
       return { x, y: floorY, floorY };
     }
 
+    clearCombatEffects() {
+      this.projectiles.length = 0;
+      this.portals.length = 0;
+    }
+
     spawnProjectile(fromSide, hero, flightMs, isGuardBreak, onImpact) {
       const start = this._anchor(fromSide);
       const end = this._anchor(fromSide === 'left' ? 'right' : 'left');
@@ -159,7 +164,7 @@
         ey,
         x: sx,
         y: sy,
-        elapsed: 0,
+        startTime: performance.now(),
         duration: Math.max(300, flightMs || 1050),
         isGuardBreak: !!isGuardBreak,
         onImpact
@@ -407,10 +412,10 @@
       const ctx = this.ctx;
       const s = Math.max(0.55, Math.min(this.w / 760, this.h / 340));
 
+      const now = performance.now();
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i];
-        p.elapsed += dt;
-        const t = Math.min(1, p.elapsed / p.duration);
+        const t = Math.min(1, Math.max(0, now - p.startTime) / p.duration);
         const theme = HERO_THEMES[p.hero] || HERO_THEMES.arthur;
 
         const arc = p.hero === 'sylvana' ? 0 : Math.sin(t * Math.PI) * -28 * s;
