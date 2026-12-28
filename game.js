@@ -157,20 +157,42 @@
     reviewOnlyErrors: false
   };
 
+  function getActiveRoomIds() {
+    const ids = new Set((window.F4TBridge.participants || []).map((p) => p.id));
+    if (window.F4TBridge.me && window.F4TBridge.isSafeId(window.F4TBridge.me.id)) {
+      ids.add(window.F4TBridge.me.id);
+    }
+    return ids;
+  }
+
   function getHostId() {
-    const list = window.F4TBridge.participants || [];
-    if (room.hostId && window.F4TBridge.isSafeId(room.hostId)) {
-      if (room.phase !== 'LOBBY' || list.length === 0 || list.some((p) => p.id === room.hostId)) {
+    const bridge = window.F4TBridge;
+    const list = bridge.participants || [];
+    const me = bridge.me;
+    const myId = me && bridge.isSafeId(me.id) ? me.id : null;
+
+    if (room.hostId && bridge.isSafeId(room.hostId)) {
+      if (
+        room.phase !== 'LOBBY' ||
+        room.hostId === myId ||
+        list.length === 0 ||
+        list.some((p) => p.id === room.hostId)
+      ) {
         return room.hostId;
       }
       room.hostId = null;
     }
-    const owner = list.find((p) => p.role === 'OWNER');
-    if (owner) return owner.id;
-    if (list.length > 0) {
-      return list.map((p) => p.id).sort()[0];
+
+    const all = list.slice();
+    if (myId && !all.some((p) => p.id === myId)) {
+      all.push({ id: myId, role: me.role === 'OWNER' ? 'OWNER' : 'GUEST' });
     }
-    return window.F4TBridge.me.id;
+    const owner = all.find((p) => p.role === 'OWNER');
+    if (owner) return owner.id;
+    if (all.length > 0) {
+      return all.map((p) => p.id).sort()[0];
+    }
+    return myId || 'local-player';
   }
 
   function isHost() {
@@ -428,9 +450,15 @@
   }
 
   function beginMatchSequence() {
-    if (!isHost() || room.phase !== 'LOBBY' || countdownTimer) return;
+    if (!isHost() || room.phase !== 'LOBBY' || countdownTimer) {
+      if (room.phase === 'LOBBY' && !countdownTimer) renderLobby();
+      return;
+    }
     const readyPlayers = Object.values(room.players).filter((p) => p.ready);
-    if (readyPlayers.length < 2) return;
+    if (readyPlayers.length < 2) {
+      renderLobby();
+      return;
+    }
 
     const loader = window.F4TQuestionLoader;
     const preloadPromise = loader ? loader.ensureReadyForStart(safeCategory(room.category)) : Promise.resolve();
@@ -452,16 +480,25 @@
   }
 
   async function launchDuelMatch(preloadPromise) {
-    if (!isHost()) return;
+    if (!isHost()) {
+      if (room.phase === 'LOBBY') renderLobby();
+      return;
+    }
     const readyPlayers = Object.values(room.players).filter((p) => p.ready);
-    if (readyPlayers.length < 2) return;
+    if (readyPlayers.length < 2) {
+      if (room.phase === 'LOBBY') renderLobby();
+      return;
+    }
 
     const cat = safeCategory(room.category);
     try {
       if (preloadPromise) await preloadPromise;
       else if (window.F4TQuestionLoader) await window.F4TQuestionLoader.ensureReadyForStart(cat);
     } catch (e) {
-      $('lobby-status').textContent = 'Failed to load questions. Please try again.';
+      if (room.phase === 'LOBBY') {
+        renderLobby();
+        $('lobby-status').textContent = 'Failed to load questions. Please try again.';
+      }
       return;
     }
 
@@ -1530,10 +1567,8 @@
         renderLobby();
         sendMyProfile();
       } else if (room.phase === 'MATCH' && isHost()) {
-        const ids = new Set(bridge.participants.map((p) => p.id));
-        // Ignore empty or clearly incomplete snapshots (e.g. missing host itself)
-        if (ids.size === 0 || !ids.has(bridge.me.id)) return;
-
+        // Always include local me.id (in Free4Talk PARTICIPANT_LIST may list only other peers)
+        const ids = getActiveRoomIds();
         const hasA = ids.has(match.aId);
         const hasB = ids.has(match.bId);
         if (hasA && hasB) {
@@ -1552,8 +1587,7 @@
           disconnectTimer = null;
           disconnectSlot = null;
           if (room.phase !== 'MATCH' || !isHost()) return;
-          const latestIds = new Set(bridge.participants.map((p) => p.id));
-          if (latestIds.size === 0 || !latestIds.has(bridge.me.id)) return;
+          const latestIds = getActiveRoomIds();
           const missingId = missingSlot === 'A' ? match.aId : match.bId;
           const winnerId = winnerSlot === 'A' ? match.aId : match.bId;
           if (!latestIds.has(missingId) && latestIds.has(winnerId)) {
@@ -1576,8 +1610,10 @@
         const known = !!room.players[from] || bridge.participants.some((p) => p.id === from);
         if (room.phase === 'LOBBY' && known) {
           if (countdownTimer && from > bridge.me.id) return;
+          const hadCountdown = !!countdownTimer;
           room.hostId = from;
           cancelCountdown();
+          if (hadCountdown) renderLobby();
         }
       } else if (data.type === 'CATEGORY_UPDATE' && room.phase === 'LOBBY') {
         room.category = safeCategory(data.category);
