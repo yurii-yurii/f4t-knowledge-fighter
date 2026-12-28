@@ -472,21 +472,30 @@
     }
   }
 
+  function broadcastRoom(data, protocol = 'TCP') {
+    const bridge = window.F4TBridge;
+    if (!bridge || !bridge.inF4T) return;
+    const targets = new Set((bridge.participants || []).map((p) => p.id));
+    Object.keys(room.players).forEach((id) => targets.add(id));
+    if (room.phase === 'MATCH' || room.phase === 'END') {
+      if (match.aId) targets.add(match.aId);
+      if (match.bId) targets.add(match.bId);
+    }
+    if (bridge.me && bridge.me.id) targets.delete(bridge.me.id);
+    targets.delete('local-player');
+    if (targets.size > 0) {
+      bridge.send(Array.from(targets), data, protocol);
+    }
+  }
+
   function sendMyProfile() {
     const bridge = window.F4TBridge;
     if (!bridge.inF4T) return;
-    const payload = {
+    broadcastRoom({
       type: 'PLAYER_UPDATE',
       hero: room.myHero,
-      ready: room.myReady
-    };
-    const targets = new Set(bridge.participants.map((p) => p.id));
-    Object.keys(room.players).forEach((id) => targets.add(id));
-    targets.delete(bridge.me.id);
-    targets.delete('local-player');
-    if (targets.size > 0) {
-      bridge.send(Array.from(targets), payload, 'TCP');
-    }
+      ready: room.phase === 'LOBBY' ? room.myReady : false
+    }, 'TCP');
   }
 
   function cancelCountdown() {
@@ -512,13 +521,13 @@
 
     let step = 3;
     $('lobby-status').textContent = `Starting in ${step}...`;
-    window.F4TBridge.broadcast({ type: 'COUNTDOWN', step }, 'TCP');
+    broadcastRoom({ type: 'COUNTDOWN', step }, 'TCP');
 
     countdownTimer = setInterval(() => {
       step--;
       if (step > 0) {
         $('lobby-status').textContent = `Starting in ${step}...`;
-        window.F4TBridge.broadcast({ type: 'COUNTDOWN', step }, 'TCP');
+        broadcastRoom({ type: 'COUNTDOWN', step }, 'TCP');
       } else {
         cancelCountdown();
         launchDuelMatch(preloadPromise);
@@ -563,8 +572,8 @@
       arenaId
     };
 
-    window.F4TBridge.broadcast(payload, 'TCP');
-    applyMatchStart(payload);
+    broadcastRoom(payload, 'TCP');
+    applyMatchStart(payload, window.F4TBridge.me.id);
     nextQuestion();
   }
 
@@ -576,14 +585,21 @@
     disconnectSlot = null;
   }
 
-  function applyMatchStart(data) {
+  function applyMatchStart(data, hostFrom) {
     if (!window.F4TBridge.isSafeId(data.aId) || !window.F4TBridge.isSafeId(data.bId)) return;
+    if (data.aId === data.bId) return;
     cancelCountdown();
     clearQuestionTimers();
     clearTimeout(roundNextTimer);
     roundNextTimer = null;
     clearDisconnectTimer();
     room.phase = 'MATCH';
+    if (hostFrom && window.F4TBridge.isSafeId(hostFrom)) {
+      room.hostId = hostFrom;
+    }
+    // Reset ready flags immediately so players in MATCH/END never advertise stale ready=true to new joiners
+    room.myReady = false;
+    Object.values(room.players).forEach((p) => (p.ready = false));
 
     const myId = window.F4TBridge.me.id;
     match.aId = data.aId;
@@ -796,7 +812,7 @@
         const btns = document.querySelectorAll('.opt-btn');
         btns.forEach((b) => { b.disabled = true; b.classList.remove('selected'); });
         if (btns[match.currentQ.c]) btns[match.currentQ.c].classList.add('correct');
-        window.F4TBridge.broadcast({
+        broadcastRoom({
           type: 'EVT',
           kind: 'REVEAL',
           qId: match.qSeq,
@@ -833,7 +849,7 @@
       launchAttack(slot, isGuardBreak, match.firstHit);
 
       // NEVER send correctIdx in CAST while the opponent can still answer to block!
-      window.F4TBridge.broadcast({
+      broadcastRoom({
         type: 'EVT',
         kind: 'CAST',
         qId: match.qSeq,
@@ -843,11 +859,15 @@
         streak: match.streak
       }, 'TCP');
 
-      if (match.mySlot !== 'SPEC' && slot !== match.mySlot && !match.answered[match.mySlot]) {
-        $('duel-panel').classList.add('state-incoming');
-        $('duel-status').textContent = isGuardBreak
-          ? '💥 INCOMING GUARD BREAK! UNBLOCKABLE!'
-          : '🛡️ INCOMING SPELL! ANSWER NOW TO BLOCK!';
+      if (match.mySlot !== 'SPEC' && slot !== match.mySlot) {
+        if (!match.answered[match.mySlot]) {
+          $('duel-panel').classList.add('state-incoming');
+          $('duel-status').textContent = isGuardBreak
+            ? '💥 INCOMING GUARD BREAK! UNBLOCKABLE!'
+            : '🛡️ INCOMING SPELL! ANSWER NOW TO BLOCK!';
+        } else {
+          $('duel-status').textContent = '💥 Incoming hit!';
+        }
       }
 
       flightTimer = setTimeout(() => finishQuestionCycle(), CAST_WINDUP_MS + SPEAR_FLIGHT_MS + 120);
@@ -862,7 +882,7 @@
         arena.triggerState(slotToSide(slot), 'block', 900);
         audio.block();
 
-        window.F4TBridge.broadcast({
+        broadcastRoom({
           type: 'EVT',
           kind: 'BLOCK',
           qId: match.qSeq,
@@ -974,7 +994,7 @@
 
     if (isHost()) {
       commitCurrentLog();
-      window.F4TBridge.broadcast({
+      broadcastRoom({
         type: 'ROUND_END',
         finishedRound,
         winnerSlot,
@@ -1017,7 +1037,7 @@
       const btns = document.querySelectorAll('.opt-btn');
       btns.forEach((b) => { b.disabled = true; b.classList.remove('selected'); });
       if (btns[match.currentQ.c]) btns[match.currentQ.c].classList.add('correct');
-      window.F4TBridge.broadcast({
+      broadcastRoom({
         type: 'EVT',
         kind: 'REVEAL',
         qId: match.qSeq,
@@ -1057,7 +1077,7 @@
     };
     showQuestion(q);
 
-    window.F4TBridge.broadcast({
+    broadcastRoom({
       type: 'Q',
       qId: match.qSeq,
       p: q.p,
@@ -1108,7 +1128,7 @@
           totalMatchesPlayed = Math.floor(data.value);
           updateMatchesCounterUI();
           if (window.F4TBridge && window.F4TBridge.inF4T) {
-            window.F4TBridge.broadcast({ type: 'MATCHES_COUNT', value: totalMatchesPlayed }, 'TCP');
+            broadcastRoom({ type: 'MATCHES_COUNT', value: totalMatchesPlayed }, 'TCP');
           }
         }
       })
@@ -1141,7 +1161,7 @@
       while (safeLog.length > 0 && JSON.stringify(safeLog).length > 6800) {
         safeLog = safeLog.slice(1);
       }
-      window.F4TBridge.broadcast({
+      broadcastRoom({
         type: 'MATCH_END',
         winnerId,
         winsA: match.wins.A,
@@ -1348,6 +1368,7 @@
     $('lobby-panel').classList.remove('hidden');
     updateHUD();
     renderLobby();
+    sendMyProfile();
     fetchMatchesPlayed();
   }
 
@@ -1546,7 +1567,7 @@
         room.category = safeCategory(btn.dataset.topic);
         syncTopicUI();
         if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
-        bridge.broadcast({ type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
+        broadcastRoom({ type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
       };
     });
 
@@ -1557,18 +1578,15 @@
       room.hostId = bridge.me.id;
       $('btn-start').disabled = true;
       $('btn-start').textContent = 'STARTING...';
-      bridge.broadcast({ type: 'CLAIM_HOST' }, 'TCP');
+      broadcastRoom({ type: 'CLAIM_HOST' }, 'TCP');
       beginMatchSequence();
     };
 
     $('btn-rematch').onclick = () => {
       if (isHost()) {
-        bridge.broadcast({ type: 'BACK_TO_LOBBY' }, 'TCP');
-        resetToLobbyView();
-      } else {
-        resetToLobbyView();
-        sendMyProfile();
+        broadcastRoom({ type: 'BACK_TO_LOBBY' }, 'TCP');
       }
+      resetToLobbyView();
     };
 
     $('btn-victory-close').onclick = stopVictoryCelebration;
@@ -1702,7 +1720,11 @@
         }
         if (room.phase === 'LOBBY') renderLobby();
         if (isNewPeer && from !== bridge.me.id) {
-          bridge.send(from, { type: 'PLAYER_UPDATE', hero: room.myHero, ready: room.myReady }, 'TCP');
+          bridge.send(from, {
+            type: 'PLAYER_UPDATE',
+            hero: room.myHero,
+            ready: room.phase === 'LOBBY' ? room.myReady : false
+          }, 'TCP');
           if (room.category !== 'english') {
             bridge.send(from, { type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
           }
@@ -1710,8 +1732,20 @@
       } else if (data.type === 'COUNTDOWN' && from === hostId && !isHost() && room.phase === 'LOBBY') {
         const s = clampInt(data.step, 1, 5, 1);
         $('lobby-status').textContent = `Starting in ${s}...`;
-      } else if (data.type === 'MATCH_START' && from === hostId && !isHost()) {
-        applyMatchStart(data);
+      } else if (data.type === 'MATCH_START' && from !== bridge.me.id) {
+        const validMatch =
+          bridge.isSafeId(data.aId) &&
+          bridge.isSafeId(data.bId) &&
+          data.aId !== data.bId;
+        const knownSender =
+          from === hostId ||
+          !!room.players[from] ||
+          bridge.participants.some((p) => p.id === from) ||
+          from === data.aId ||
+          from === data.bId;
+        if (validMatch && ((from === hostId && !isHost()) || (room.phase === 'LOBBY' && !countdownTimer && knownSender))) {
+          applyMatchStart(data, from);
+        }
       } else if (data.type === 'Q' && from === hostId && !isHost() && room.phase === 'MATCH') {
         if (typeof data.p !== 'string' || !Array.isArray(data.o) || data.o.length < 2) return;
         match.qSeq = typeof data.qId === 'number' ? clampInt(data.qId, 0, 100000, match.qSeq + 1) : (match.qSeq + 1);
@@ -1758,11 +1792,15 @@
               btns[match.myPickedIdx].classList.add('correct');
             }
           }
-          if (match.mySlot !== 'SPEC' && data.casterSlot !== match.mySlot && !match.answered[match.mySlot]) {
-            $('duel-panel').classList.add('state-incoming');
-            $('duel-status').textContent = data.isGuardBreak
-              ? '💥 INCOMING GUARD BREAK! UNBLOCKABLE!'
-              : '🛡️ INCOMING SPELL! ANSWER NOW TO BLOCK!';
+          if (match.mySlot !== 'SPEC' && data.casterSlot !== match.mySlot) {
+            if (!match.answered[match.mySlot]) {
+              $('duel-panel').classList.add('state-incoming');
+              $('duel-status').textContent = data.isGuardBreak
+                ? '💥 INCOMING GUARD BREAK! UNBLOCKABLE!'
+                : '🛡️ INCOMING SPELL! ANSWER NOW TO BLOCK!';
+            } else {
+              $('duel-status').textContent = '💥 Incoming hit!';
+            }
           }
         } else if (data.kind === 'REVEAL') {
           const btns = document.querySelectorAll('.opt-btn');
