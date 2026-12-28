@@ -176,76 +176,276 @@
       box-shadow: 0 0 16px rgba(251, 191, 36, 0.35);
     }
     .hidden { display: none !important; }
-    .welcome-box {
-      background: rgba(30, 41, 59, 0.72);
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 6px 8px;
+    .lobby-shell {
       display: flex;
       flex-direction: column;
-      gap: 3px;
+      gap: 9px;
+      flex-shrink: 0;
     }
-    .welcome-title {
-      font-size: 12px;
-      font-weight: 800;
-      color: #fbbf24;
-      text-align: center;
-    }
-    .welcome-rules {
-      font-size: 11px;
-      color: #cbd5e1;
-      text-align: center;
-      line-height: 1.35;
-    }
-    .matches-counter-row {
+    .lobby-header {
       display: flex;
-      justify-content: center;
-      margin-top: 2px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: linear-gradient(135deg, #0f172a, #172038);
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 8px 12px;
+      flex-wrap: wrap;
     }
-    .matches-counter-pill {
+    .lobby-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .lobby-brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      flex-shrink: 0;
+    }
+    .lobby-brand-title {
+      font-size: 14px;
+      font-weight: 900;
+      color: #fbbf24;
+      letter-spacing: 0.4px;
+    }
+    .lobby-brand-sub {
       font-size: 10px;
+      color: #94a3b8;
+      font-weight: 600;
+    }
+    .lobby-header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .stat-chip {
+      font-size: 11px;
       font-weight: 700;
       color: #93c5fd;
-      background: rgba(15, 23, 42, 0.72);
+      background: rgba(30, 58, 138, 0.35);
       border: 1px solid rgba(96, 165, 250, 0.35);
       border-radius: 999px;
-      padding: 2px 10px;
-      letter-spacing: 0.2px;
+      padding: 3px 9px;
+      white-space: nowrap;
     }
-    .matches-counter-pill b {
+    .stat-chip b {
       color: #fbbf24;
       font-variant-numeric: tabular-nums;
     }
-    .lobby-status {
+    .icon-btn {
+      background: #1e293b;
+      color: #cbd5e1;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .icon-btn:hover { border-color: #94a3b8; color: #ffffff; }
+    .rules-drawer {
+      background: rgba(30, 41, 59, 0.88);
+      border: 1px solid #475569;
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 11px;
+      color: #cbd5e1;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .rule-item b {
+      color: #fbbf24;
+      display: block;
+      margin-bottom: 2px;
+    }
+    .lobby-section {
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid #263449;
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .step-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .step-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
       font-size: 12px;
+      font-weight: 800;
+      color: #e2e8f0;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+    .step-num {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #fbbf24;
+      color: #0f172a;
+      font-size: 11px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .step-hint, .lobby-status {
+      font-size: 11px;
       color: #93c5fd;
-      text-align: center;
       font-weight: 700;
     }
+    .hero-sprite {
+      background-size: 200% 200%;
+      background-position: 0% 0%;
+      background-repeat: no-repeat;
+      flex-shrink: 0;
+    }
+    .hero-sprite.arthur { background-image: url('./sprites/arthur.png'); }
+    .hero-sprite.sylvana { background-image: url('./sprites/sylvana.png'); }
+    .hero-sprite.magnus { background-image: url('./sprites/magnus.png'); }
+    .hero-sprite.morgana { background-image: url('./sprites/morgana.png'); }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .hero-chip {
+      position: relative;
+      background: linear-gradient(180deg, #172236 0%, #0f172a 100%);
+      border: 2px solid #334155;
+      border-radius: 12px;
+      padding: 8px 6px 7px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      color: #f8fafc;
+      min-width: 0;
+      transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+    .hero-chip:hover { transform: translateY(-2px); border-color: #64748b; }
+    .hero-chip.active {
+      border-color: #fbbf24;
+      background: linear-gradient(180deg, rgba(251, 191, 36, 0.16) 0%, #161d36 100%);
+      box-shadow: 0 0 18px rgba(251, 191, 36, 0.28);
+    }
+    .hero-check {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #fbbf24;
+      color: #0f172a;
+      font-size: 11px;
+      font-weight: 900;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .hero-chip.active .hero-check { display: flex; }
+    .hero-portrait {
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .hero-portrait::before {
+      content: '';
+      position: absolute;
+      inset: 6px;
+      border-radius: 50%;
+      opacity: 0.28;
+      filter: blur(8px);
+      background: var(--hero-color, #38b6ff);
+    }
+    .hero-portrait .hero-sprite {
+      width: 74px;
+      height: 74px;
+      position: relative;
+      z-index: 1;
+    }
+    .hero-name {
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.4px;
+    }
+    .hero-role {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--hero-color, #94a3b8);
+    }
+
+    .topic-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .topic-card {
+      background: #172236;
+      border: 2px solid #334155;
+      border-radius: 10px;
+      padding: 8px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      min-width: 0;
+      transition: all 0.15s;
+    }
+    .topic-card:hover:not(:disabled) { border-color: #64748b; background: #1e2d47; }
+    .topic-card:disabled { opacity: 0.6; cursor: not-allowed; }
+    .topic-card.active {
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.35), rgba(79, 70, 229, 0.35));
+      border-color: #38bdf8;
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.3);
+    }
+    .topic-ico { font-size: 16px; line-height: 1; }
+
     .roster-list {
       display: grid;
-      grid-template-columns: 1fr;
-      gap: 4px;
-      max-height: 86px;
-      overflow-y: auto;
-    }
-    .roster-list.size-sm {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 3px;
+      gap: 6px;
+      max-height: 112px;
+      overflow-y: auto;
     }
     .roster-list.size-xs {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 3px;
+      gap: 4px;
     }
     .roster-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 4px;
-      background: #1e293b;
+      gap: 6px;
+      background: #172236;
       border: 1px solid #334155;
-      border-radius: 6px;
-      padding: 3px 6px;
+      border-radius: 10px;
+      padding: 5px 8px;
       font-size: 11px;
       font-weight: 700;
       min-width: 0;
@@ -255,82 +455,65 @@
     .roster-name {
       display: flex;
       align-items: center;
-      gap: 3px;
+      gap: 5px;
       min-width: 0;
       overflow: hidden;
     }
+    .mini-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background-color: #0f172a;
+      border: 1px solid #475569;
+    }
+    .roster-you {
+      font-size: 10px;
+      color: #93c5fd;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
     .roster-item .f4t-name {
-      width: 90px;
+      width: 96px;
       height: 20px;
       flex-shrink: 1;
     }
-    .roster-list.size-sm .roster-item {
-      padding: 2px 4px;
+    .roster-list.size-xs .roster-item {
+      padding: 3px 5px;
       font-size: 10px;
     }
-    .roster-list.size-sm .f4t-name { width: 72px; height: 19px; }
-    .roster-list.size-xs .roster-item {
-      padding: 2px 3px;
-      font-size: 9px;
-    }
-    .roster-list.size-xs .f4t-name { width: 54px; height: 18px; }
+    .roster-list.size-xs .mini-avatar { width: 22px; height: 22px; }
+    .roster-list.size-xs .f4t-name { width: 62px; height: 18px; }
     .roster-item.is-ready {
       border-color: #22c55e;
-      background: rgba(20, 83, 45, 0.45);
+      background: rgba(20, 83, 45, 0.38);
     }
     .roster-tag {
-      font-size: 9px;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #1e293b;
       color: #94a3b8;
       flex-shrink: 0;
     }
-    .roster-item.is-ready .roster-tag { color: #4ade80; }
-    .hero-row {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 5px;
-    }
-    .hero-chip {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-      background: #1e293b;
-      color: #e2e8f0;
-      border: 2px solid #475569;
-      border-radius: 8px;
-      padding: 5px 2px;
-      font-size: 10px;
-      font-weight: 700;
-      cursor: pointer;
-      min-width: 0;
-      white-space: nowrap;
-      overflow: hidden;
-    }
-    .hero-chip .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      display: inline-block;
-      flex-shrink: 0;
-    }
-    .hero-chip.active {
-      border-color: #fbbf24;
-      background: #1e1b4b;
-      color: #fef08a;
+    .roster-item.is-ready .roster-tag {
+      background: rgba(34, 197, 94, 0.2);
+      color: #4ade80;
+      border: 1px solid rgba(74, 222, 128, 0.4);
     }
     .btn-row {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
+      grid-template-columns: 1fr 1.2fr;
+      gap: 8px;
     }
     .primary-btn {
       background: linear-gradient(135deg, #2563eb, #4f46e5);
       color: #ffffff;
       border: 1px solid #60a5fa;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 12px;
-      font-weight: 700;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 800;
       cursor: pointer;
     }
     .primary-btn.is-ready {
@@ -338,13 +521,13 @@
       border-color: #4ade80;
     }
     .start-btn {
-      background: #334155;
-      color: #94a3b8;
-      border: 1px solid #475569;
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 12px;
-      font-weight: 800;
+      background: #1e293b;
+      color: #64748b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 900;
       cursor: not-allowed;
       transition: all 0.2s;
     }
@@ -352,8 +535,15 @@
       background: linear-gradient(135deg, #d97706, #f59e0b);
       color: #0f172a;
       border-color: #fde047;
-      box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+      box-shadow: 0 0 16px rgba(251, 191, 36, 0.45);
       cursor: pointer;
+    }
+    @media (max-width: 520px) {
+      .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .topic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .roster-list, .roster-list.size-xs { grid-template-columns: 1fr; }
+      .rules-drawer { grid-template-columns: 1fr; }
+      .hero-portrait, .hero-portrait .hero-sprite { width: 64px; height: 64px; }
     }
     .primary-btn:disabled { opacity: 0.45; cursor: not-allowed; }
     .duel-top {
@@ -657,37 +847,11 @@
       color: #94a3b8;
       font-weight: 700;
     }
-    .topic-row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .topic-label {
-      font-size: 11px;
-      font-weight: 800;
-      color: #94a3b8;
-      white-space: nowrap;
-    }
-    .category-select {
-      flex: 1;
-      background: #1e293b;
-      color: #f8fafc;
-      border: 1px solid #475569;
-      border-radius: 8px;
-      padding: 5px 8px;
-      font-size: 12px;
-      font-weight: 700;
-      outline: none;
-      cursor: pointer;
-    }
-    .category-select:focus {
-      border-color: #fbbf24;
-    }
   </style>
 </head>
 <body>
   <div class="app">
-    <div class="hud">
+    <div id="combat-hud" class="hud hidden">
       <div class="fighter-hud left">
         <div class="meta-row">
           <div id="left-name-slot" class="name-slot">PLAYER 1</div>
@@ -713,7 +877,7 @@
       </div>
     </div>
 
-    <div class="stage">
+    <div id="combat-stage" class="stage hidden">
       <canvas id="arena-canvas"></canvas>
       <div id="stage-badge" class="stage-badge hidden">SPECTATOR MODE</div>
       <div id="round-overlay" class="round-overlay hidden">
@@ -725,45 +889,88 @@
       </div>
     </div>
 
-    <div id="lobby-panel" class="panel">
-      <div class="welcome-box">
-        <div class="welcome-title">⚔️ KNOWLEDGE KOMBAT — 1v1 ARENA</div>
-        <div class="welcome-rules">
-          Answer faster for up to <b>x2.50 DMG</b> • Answer mid-flight to <b>BLOCK (20%)</b> • <b>3 in a row = GUARD BREAK!</b><br/>
-          <b>1v1 Duel (Bo3)</b> — First 2 Ready players fight • Others in the room spectate live!
+    <div id="lobby-panel" class="lobby-shell">
+      <div class="lobby-header">
+        <div class="lobby-brand">
+          <img src="./icon.png" alt="Knowledge Kombat" />
+          <div>
+            <div class="lobby-brand-title">KNOWLEDGE KOMBAT</div>
+            <div class="lobby-brand-sub">1v1 Best-of-3 Quiz Duel • Spectators watch live</div>
+          </div>
         </div>
-        <div class="matches-counter-row">
-          <span class="matches-counter-pill">Total Matches Played on F4T: <b id="matches-played-value">...</b></span>
+        <div class="lobby-header-right">
+          <span class="stat-chip">Total Matches Played on F4T: <b id="matches-played-value">...</b></span>
+          <button id="btn-toggle-rules" class="icon-btn">? How to Play</button>
+          <button id="btn-mute-lobby" class="icon-btn">SFX: ON</button>
         </div>
       </div>
 
-      <div id="lobby-status" class="lobby-status">Connecting to Free4Talk room...</div>
-      <div id="roster-list" class="roster-list"></div>
-
-      <div class="hero-row">
-        <button class="hero-chip active" data-hero="arthur"><span class="dot" style="background:#38b6ff"></span> ARTHUR</button>
-        <button class="hero-chip" data-hero="sylvana"><span class="dot" style="background:#26e6b8"></span> SYLVANA</button>
-        <button class="hero-chip" data-hero="magnus"><span class="dot" style="background:#ff6a1a"></span> MAGNUS</button>
-        <button class="hero-chip" data-hero="morgana"><span class="dot" style="background:#c44dff"></span> MORGANA</button>
+      <div id="rules-drawer" class="rules-drawer hidden">
+        <div class="rule-item"><b>⚡ Speed = Power</b>Answer fast for up to x2.50 damage!</div>
+        <div class="rule-item"><b>🛡️ Arcane Block</b>Answer mid-flight to reduce damage to 20%.</div>
+        <div class="rule-item"><b>🔥 Guard Break</b>3 correct answers in a row shatter shields!</div>
       </div>
 
-      <div class="topic-row">
-        <label for="category-select" class="topic-label">TOPIC:</label>
-        <select id="category-select" class="category-select">
-          <option value="english" selected>🇬🇧 English Language</option>
-          <option value="geography">🌍 Geography</option>
-          <option value="history">🏛️ History</option>
-          <option value="space">🚀 Space</option>
-          <option value="science">⚗️ Science</option>
-          <option value="biology">🧬 Biology</option>
-          <option value="general">💡 General Knowledge</option>
-          <option value="technology">💻 Tech &amp; IT</option>
-        </select>
+      <div class="lobby-section">
+        <div class="step-head">
+          <div class="step-title"><span class="step-num">1</span> Choose Your Hero</div>
+          <div id="selected-hero-hint" class="step-hint">Selected: ARTHUR</div>
+        </div>
+        <div class="hero-grid">
+          <button class="hero-chip active" data-hero="arthur" style="--hero-color:#38b6ff">
+            <span class="hero-check">✓</span>
+            <div class="hero-portrait"><div class="hero-sprite arthur"></div></div>
+            <div class="hero-name">ARTHUR</div>
+            <div class="hero-role">Frost Mage</div>
+          </button>
+          <button class="hero-chip" data-hero="sylvana" style="--hero-color:#26e6b8">
+            <span class="hero-check">✓</span>
+            <div class="hero-portrait"><div class="hero-sprite sylvana"></div></div>
+            <div class="hero-name">SYLVANA</div>
+            <div class="hero-role">Forest Archer</div>
+          </button>
+          <button class="hero-chip" data-hero="magnus" style="--hero-color:#ff6a1a">
+            <span class="hero-check">✓</span>
+            <div class="hero-portrait"><div class="hero-sprite magnus"></div></div>
+            <div class="hero-name">MAGNUS</div>
+            <div class="hero-role">Flame Knight</div>
+          </button>
+          <button class="hero-chip" data-hero="morgana" style="--hero-color:#c44dff">
+            <span class="hero-check">✓</span>
+            <div class="hero-portrait"><div class="hero-sprite morgana"></div></div>
+            <div class="hero-name">MORGANA</div>
+            <div class="hero-role">Shadow Witch</div>
+          </button>
+        </div>
       </div>
 
-      <div class="btn-row">
-        <button id="btn-ready" class="primary-btn">READY</button>
-        <button id="btn-start" class="start-btn" disabled>START (NEED 2 READY)</button>
+      <div class="lobby-section">
+        <div class="step-head">
+          <div class="step-title"><span class="step-num">2</span> Choose Quiz Topic</div>
+          <div id="selected-topic-hint" class="step-hint">🇬🇧 English Language</div>
+        </div>
+        <div class="topic-grid">
+          <button class="topic-card active" data-topic="english"><span class="topic-ico">🇬🇧</span><span>English</span></button>
+          <button class="topic-card" data-topic="geography"><span class="topic-ico">🌍</span><span>Geography</span></button>
+          <button class="topic-card" data-topic="history"><span class="topic-ico">🏛️</span><span>History</span></button>
+          <button class="topic-card" data-topic="space"><span class="topic-ico">🚀</span><span>Space</span></button>
+          <button class="topic-card" data-topic="science"><span class="topic-ico">⚗️</span><span>Science</span></button>
+          <button class="topic-card" data-topic="biology"><span class="topic-ico">🧬</span><span>Biology</span></button>
+          <button class="topic-card" data-topic="general"><span class="topic-ico">💡</span><span>General</span></button>
+          <button class="topic-card" data-topic="technology"><span class="topic-ico">💻</span><span>Tech &amp; IT</span></button>
+        </div>
+      </div>
+
+      <div class="lobby-section">
+        <div class="step-head">
+          <div class="step-title"><span class="step-num">3</span> <span id="roster-count-title">Room Players</span></div>
+          <div id="lobby-status" class="lobby-status">Connecting to Free4Talk room...</div>
+        </div>
+        <div id="roster-list" class="roster-list"></div>
+        <div class="btn-row">
+          <button id="btn-ready" class="primary-btn">READY TO FIGHT</button>
+          <button id="btn-start" class="start-btn" disabled>START (0/2 READY)</button>
+        </div>
       </div>
     </div>
 
@@ -817,6 +1024,6 @@
   <script src="./f4tBridge.js?v=24"></script>
   <script src="./questions.js?v=25"></script>
   <script src="./pixelArt.js?v=26"></script>
-  <script src="./game.js?v=29"></script>
+  <script src="./game.js?v=30"></script>
 </body>
 </html>

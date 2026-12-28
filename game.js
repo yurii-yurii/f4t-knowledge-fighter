@@ -26,6 +26,16 @@
     general: '💡 GENERAL',
     technology: '💻 TECH & IT'
   };
+  const CATEGORY_FULL_LABELS = {
+    english: '🇬🇧 English Language',
+    geography: '🌍 Geography',
+    history: '🏛️ History',
+    space: '🚀 Space',
+    science: '⚗️ Science',
+    biology: '🧬 Biology',
+    general: '💡 General Knowledge',
+    technology: '💻 Tech & IT'
+  };
 
   function safeCategory(cat) {
     return typeof cat === 'string' && VALID_CATEGORIES.has(cat) ? cat : 'english';
@@ -326,51 +336,90 @@
     }
   }
 
+  function syncHeroUI() {
+    document.querySelectorAll('.hero-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.hero === room.myHero);
+    });
+    const hint = $('selected-hero-hint');
+    if (hint) hint.textContent = `Selected: ${safeHero(room.myHero).toUpperCase()}`;
+  }
+
+  function syncTopicUI() {
+    const bridge = window.F4TBridge;
+    const cat = safeCategory(room.category);
+    document.querySelectorAll('.topic-card').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.topic === cat);
+      btn.disabled = !bridge.inF4T;
+    });
+    const hint = $('selected-topic-hint');
+    if (hint) hint.textContent = CATEGORY_FULL_LABELS[cat] || '🇬🇧 English Language';
+  }
+
+  function syncMuteButtons() {
+    const label = audio.muted ? 'SFX: OFF' : 'SFX: ON';
+    if ($('btn-mute')) $('btn-mute').textContent = label;
+    if ($('btn-mute-lobby')) $('btn-mute-lobby').textContent = label;
+  }
+
   function renderLobby() {
     const bridge = window.F4TBridge;
     syncPlayersFromParticipants();
+    syncHeroUI();
+    syncTopicUI();
 
     const list = Object.values(room.players);
     const readyList = list.filter((p) => p.ready);
+    const readyFighterIds = new Set(readyList.slice(0, 2).map((p) => p.id));
     const statusEl = $('lobby-status');
     const rosterEl = $('roster-list');
+    const rosterTitle = $('roster-count-title');
     const readyBtn = $('btn-ready');
     const startBtn = $('btn-start');
     const hostId = getHostId();
 
+    if (rosterTitle) {
+      rosterTitle.textContent = bridge.inF4T ? `Room Players (${list.length})` : 'Room Players';
+    }
+
     if (!bridge.inF4T) {
       statusEl.textContent = 'Open inside a Free4Talk room (?app-store-dev=true) with 2+ players!';
       readyBtn.disabled = true;
+      readyBtn.classList.remove('is-ready');
+      readyBtn.textContent = 'READY TO FIGHT';
       startBtn.disabled = true;
       startBtn.classList.remove('can-start');
-      startBtn.textContent = 'START (NEED 2 READY)';
+      startBtn.textContent = 'START (0/2 READY)';
       rosterEl.textContent = '';
       return;
     }
 
     readyBtn.disabled = false;
     readyBtn.classList.toggle('is-ready', room.myReady);
-    readyBtn.textContent = room.myReady ? 'READY ✓ (CANCEL)' : 'READY';
+    readyBtn.textContent = room.myReady ? '✓ READY (CANCEL)' : 'READY TO FIGHT';
 
     if (list.length < 2) {
-      statusEl.textContent = 'Players in room: 1 • Waiting for 2nd player to open the app...';
+      statusEl.textContent = 'Waiting for 2nd player to open the app...';
     } else if (readyList.length < 2) {
-      statusEl.textContent = `Players in room: ${list.length} • Press READY (${readyList.length}/2 min)`;
+      statusEl.textContent = `Press READY (${readyList.length}/2 min)`;
     } else {
-      statusEl.textContent = '1v1 Duel ready! Press START to begin.';
+      statusEl.textContent = 'Ready! Press START to begin.';
     }
 
-    rosterEl.classList.remove('size-sm', 'size-xs');
+    rosterEl.classList.remove('size-xs');
     if (list.length >= 5) rosterEl.classList.add('size-xs');
-    else if (list.length >= 3) rosterEl.classList.add('size-sm');
 
     rosterEl.textContent = '';
     list.forEach((p, idx) => {
+      const heroCode = safeHero(p.hero);
       const item = document.createElement('div');
       item.className = `roster-item${p.ready ? ' is-ready' : ''}`;
 
       const nameWrap = document.createElement('span');
       nameWrap.className = 'roster-name';
+
+      const avatar = document.createElement('span');
+      avatar.className = `hero-sprite mini-avatar ${heroCode}`;
+      nameWrap.appendChild(avatar);
 
       const prefixSpan = document.createElement('span');
       prefixSpan.textContent = p.id === hostId ? '👑' : `#${idx + 1}`;
@@ -382,15 +431,18 @@
 
       if (p.id === bridge.me.id) {
         const youSpan = document.createElement('span');
-        youSpan.textContent = ' (YOU)';
+        youSpan.className = 'roster-you';
+        youSpan.textContent = 'YOU';
         nameWrap.appendChild(youSpan);
       }
 
       const tag = document.createElement('span');
       tag.className = 'roster-tag';
-      const heroCode = safeHero(p.hero);
-      const shortHero = list.length >= 3 ? heroCode.slice(0, 3).toUpperCase() : heroCode.toUpperCase();
-      tag.textContent = `[${shortHero}] ${p.ready ? '✓' : '…'}`;
+      if (p.ready) {
+        tag.textContent = readyFighterIds.has(p.id) ? 'READY ✓' : 'SPECTATOR';
+      } else {
+        tag.textContent = readyList.length >= 2 ? 'SPECTATOR' : 'WAITING';
+      }
 
       item.appendChild(nameWrap);
       item.appendChild(tag);
@@ -401,16 +453,11 @@
     if (enoughReady) {
       startBtn.disabled = false;
       startBtn.classList.add('can-start');
-      startBtn.textContent = 'START 1v1 DUEL';
+      startBtn.textContent = '⚔️ START 1v1 DUEL';
     } else {
       startBtn.disabled = true;
       startBtn.classList.remove('can-start');
       startBtn.textContent = `START (${readyList.length}/2 READY)`;
-    }
-
-    if (room.phase === 'LOBBY' && $('category-select')) {
-      $('category-select').value = room.category;
-      $('category-select').disabled = !bridge.inF4T;
     }
 
     if (room.phase === 'LOBBY' && arena) {
@@ -564,9 +611,15 @@
     renderMatchNames();
     updateHUD();
 
+    $('combat-hud').classList.remove('hidden');
+    $('combat-stage').classList.remove('hidden');
     $('lobby-panel').classList.add('hidden');
     $('result-panel').classList.add('hidden');
     $('duel-panel').classList.remove('hidden');
+    if (arena && arena._resize) {
+      arena._resize();
+      requestAnimationFrame(() => arena._resize());
+    }
 
     const badge = $('stage-badge');
     const catLabel = CATEGORY_LABELS[match.category] || '🇬🇧 ENGLISH';
@@ -1284,6 +1337,8 @@
       arena.setBreakerHot('right', false);
     }
 
+    $('combat-hud').classList.add('hidden');
+    $('combat-stage').classList.add('hidden');
     $('round-overlay').classList.add('hidden');
     $('result-panel').classList.add('hidden');
     $('review-panel').classList.add('hidden');
@@ -1472,8 +1527,6 @@
 
     document.querySelectorAll('.hero-chip').forEach((btn) => {
       btn.onclick = () => {
-        document.querySelectorAll('.hero-chip').forEach((b) => b.classList.remove('active'));
-        btn.classList.add('active');
         room.myHero = safeHero(btn.dataset.hero);
         renderLobby();
         sendMyProfile();
@@ -1487,12 +1540,24 @@
       sendMyProfile();
     };
 
-    $('category-select').onchange = (e) => {
-      if (room.phase !== 'LOBBY' || !bridge.inF4T) return;
-      room.category = safeCategory(e.target.value);
-      if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
-      bridge.broadcast({ type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
-    };
+    document.querySelectorAll('.topic-card').forEach((btn) => {
+      btn.onclick = () => {
+        if (room.phase !== 'LOBBY' || !bridge.inF4T) return;
+        room.category = safeCategory(btn.dataset.topic);
+        syncTopicUI();
+        if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
+        bridge.broadcast({ type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
+      };
+    });
+
+    if ($('btn-toggle-rules')) {
+      $('btn-toggle-rules').onclick = () => {
+        const drawer = $('rules-drawer');
+        if (!drawer) return;
+        const hidden = drawer.classList.toggle('hidden');
+        $('btn-toggle-rules').textContent = hidden ? '? How to Play' : 'Hide Rules';
+      };
+    }
 
     $('btn-start').onclick = () => {
       if (room.phase !== 'LOBBY' || countdownTimer) return;
@@ -1520,10 +1585,13 @@
       if (e.target === $('victory-overlay')) stopVictoryCelebration();
     };
 
-    $('btn-mute').onclick = () => {
+    const toggleMute = () => {
       audio.muted = !audio.muted;
-      $('btn-mute').textContent = audio.muted ? 'SFX: OFF' : 'SFX: ON';
+      syncMuteButtons();
     };
+    $('btn-mute').onclick = toggleMute;
+    if ($('btn-mute-lobby')) $('btn-mute-lobby').onclick = toggleMute;
+    syncMuteButtons();
 
     $('btn-review').onclick = () => {
       $('result-panel').classList.add('hidden');
@@ -1617,7 +1685,7 @@
         }
       } else if (data.type === 'CATEGORY_UPDATE' && room.phase === 'LOBBY') {
         room.category = safeCategory(data.category);
-        if ($('category-select')) $('category-select').value = room.category;
+        syncTopicUI();
         if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
       } else if (data.type === 'MATCHES_COUNT' && from === hostId) {
         if (typeof data.value === 'number' && Number.isFinite(data.value) && data.value >= 0) {
