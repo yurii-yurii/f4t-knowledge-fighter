@@ -356,7 +356,7 @@
   }
 
   function syncMuteButtons() {
-    const label = audio.muted ? 'SFX: OFF' : 'SFX: ON';
+    const label = audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
     if ($('btn-mute')) $('btn-mute').textContent = label;
     if ($('btn-mute-lobby')) $('btn-mute-lobby').textContent = label;
   }
@@ -1549,15 +1549,6 @@
         bridge.broadcast({ type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
       };
     });
-
-    if ($('btn-toggle-rules')) {
-      $('btn-toggle-rules').onclick = () => {
-        const drawer = $('rules-drawer');
-        if (!drawer) return;
-        const hidden = drawer.classList.toggle('hidden');
-        $('btn-toggle-rules').textContent = hidden ? '? How to Play' : 'Hide Rules';
-      };
-    }
 
     $('btn-start').onclick = () => {
       if (room.phase !== 'LOBBY' || countdownTimer) return;
