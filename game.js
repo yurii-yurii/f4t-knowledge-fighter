@@ -155,6 +155,7 @@
     streak: { A: 0, B: 0 },
     round: 1,
     roundTimeLeft: ROUND_DURATION_SEC,
+    roundTransition: false,
     qSeq: 0,
     currentQ: null,
     qStartAt: 0,
@@ -614,6 +615,7 @@
     match.streak = { A: 0, B: 0 };
     match.round = 1;
     match.roundTimeLeft = ROUND_DURATION_SEC;
+    match.roundTransition = false;
     match.qSeq = 0;
     match.currentLog = null;
     match.log = [];
@@ -685,6 +687,7 @@
 
   function showQuestion(q) {
     clearQuestionTimers();
+    match.roundTransition = false;
     match.currentQ = q;
     match.qStartAt = Date.now();
     match.answered = { A: false, B: false };
@@ -741,7 +744,7 @@
   }
 
   function submitLocalAnswer(idx, btn) {
-    if (room.phase !== 'MATCH' || match.mySlot === 'SPEC') return;
+    if (room.phase !== 'MATCH' || match.mySlot === 'SPEC' || match.roundTransition || !match.currentQ) return;
     if (match.answered[match.mySlot]) return;
 
     const elapsed = Date.now() - match.qStartAt;
@@ -760,7 +763,7 @@
   }
 
   function handleAnswer(slot, idx, elapsedMs) {
-    if (match.answered[slot] || !match.currentQ) return;
+    if (match.roundTransition || match.answered[slot] || !match.currentQ) return;
     if (!Number.isInteger(idx) || idx < 0 || idx >= match.currentQ.o.length) return;
 
     // Anti-cheat: clamp client elapsed against host's real question send time (allow up to 400ms RTT jitter)
@@ -834,6 +837,7 @@
       const rawDmg = Math.round(BASE_DAMAGE * mult);
       match.firstHit = {
         qId: match.qSeq,
+        round: match.round,
         casterSlot: slot,
         rawDmg,
         finalDmg: rawDmg,
@@ -895,8 +899,8 @@
   }
 
   function applyHitImpact(hitRef) {
-    if (!hitRef || hitRef.impactApplied || room.phase !== 'MATCH') return;
-    if (hitRef.qId !== match.qSeq) return;
+    if (!hitRef || hitRef.impactApplied || room.phase !== 'MATCH' || match.roundTransition) return;
+    if (hitRef.qId !== match.qSeq || (typeof hitRef.round === 'number' && hitRef.round !== match.round)) return;
     hitRef.impactApplied = true;
 
     const targetSlot = hitRef.casterSlot === 'A' ? 'B' : 'A';
@@ -979,6 +983,12 @@
     clearInterval(roundTimer);
     clearTimeout(roundNextTimer);
     roundNextTimer = null;
+    match.roundTransition = true;
+    match.currentQ = null;
+    match.firstHit = null;
+    match.answered = { A: true, B: true };
+    match.qSeq++;
+    document.querySelectorAll('.opt-btn').forEach((b) => (b.disabled = true));
     if (arena) arena.clearCombatEffects();
     const finishedRound = match.round;
     if (winnerSlot === 'A' || winnerSlot === 'B') {
@@ -1343,6 +1353,7 @@
     match.streak = { A: 0, B: 0 };
     match.round = 1;
     match.roundTimeLeft = ROUND_DURATION_SEC;
+    match.roundTransition = false;
     match.qSeq = 0;
 
     if (arena) {
@@ -1763,15 +1774,18 @@
         updateHUD();
         showQuestion({ p: data.p, o: data.o, c: -1 });
       } else if (data.type === 'ANS' && isHost() && room.phase === 'MATCH') {
+        if (match.roundTransition || !match.currentQ) return;
         if (typeof data.qId === 'number' && data.qId !== match.qSeq) return;
         const senderSlot = from === match.aId ? 'A' : (from === match.bId ? 'B' : null);
         if (senderSlot) handleAnswer(senderSlot, data.idx, data.elapsed);
       } else if (data.type === 'EVT' && from === hostId && !isHost() && room.phase === 'MATCH') {
+        if (match.roundTransition) return;
         if (typeof data.qId === 'number' && data.qId !== match.qSeq) return;
         if (data.kind === 'CAST' && (data.casterSlot === 'A' || data.casterSlot === 'B')) {
           const rawDmg = clampInt(data.rawDmg, 0, 50, BASE_DAMAGE);
           match.firstHit = {
             qId: match.qSeq,
+            round: match.round,
             casterSlot: data.casterSlot,
             rawDmg,
             finalDmg: rawDmg,
@@ -1848,6 +1862,12 @@
         clearInterval(roundTimer);
         clearTimeout(roundNextTimer);
         roundNextTimer = null;
+        match.roundTransition = true;
+        match.currentQ = null;
+        match.firstHit = null;
+        match.answered = { A: true, B: true };
+        match.qSeq++;
+        document.querySelectorAll('.opt-btn').forEach((b) => (b.disabled = true));
         if (arena) arena.clearCombatEffects();
         if (data.wins && typeof data.wins === 'object') {
           match.wins = { A: clampInt(data.wins.A, 0, 5), B: clampInt(data.wins.B, 0, 5) };

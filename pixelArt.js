@@ -54,11 +54,11 @@
       this.arenaImages = {};
       Object.keys(HERO_THEMES).forEach((hid) => {
         const img = new Image();
-        img.src = `sprites/${hid}.png`;
+        img.src = `sprites/${hid}.png?v=3`;
         this.heroSprites[hid] = img;
 
         const endImg = new Image();
-        endImg.src = `sprites/${hid}_end.png`;
+        endImg.src = `sprites/${hid}_end.png?v=3`;
         this.heroEndSprites[hid] = endImg;
       });
       this.setArena(this.currentArenaId);
