@@ -12,7 +12,7 @@
   const MATCH_COUNTER_KEY = 'knowledge_kombat_f4t_matches_v1';
   const IS_LOCAL_DEV = window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
   let totalMatchesPlayed = null;
-  const VALID_HEROES = new Set(['arthur', 'sylvana', 'magnus', 'morgana']);
+  const VALID_HEROES = new Set(['arthur', 'michelle', 'magnus', 'morgana']);
   const VALID_CATEGORIES = new Set([
     'english', 'geography', 'history', 'space', 'science', 'biology', 'general', 'technology'
   ]);
@@ -43,12 +43,13 @@
 
   const HERO_COLORS = {
     arthur: '#38b6ff',
-    sylvana: '#26e6b8',
+    michelle: '#ff4d8d',
     magnus: '#ff6a1a',
     morgana: '#c44dff'
   };
 
   function safeHero(hero) {
+    if (hero === 'sylvana') return 'michelle';
     return typeof hero === 'string' && VALID_HEROES.has(hero) ? hero : 'arthur';
   }
 

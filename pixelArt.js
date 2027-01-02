@@ -11,13 +11,13 @@
       skin: '#fde68a',
       hair: '#fcd34d'
     },
-    sylvana: {
-      primary: '#26e6b8',
-      secondary: '#a7f3d0',
-      robe: '#065f46',
-      trim: '#34d399',
+    michelle: {
+      primary: '#ff4d8d',
+      secondary: '#fbcfe8',
+      robe: '#831843',
+      trim: '#f472b6',
       skin: '#fde68a',
-      hair: '#fde047'
+      hair: '#1e1b4b'
     },
     magnus: {
       primary: '#ff6a1a',
@@ -54,11 +54,11 @@
       this.arenaImages = {};
       Object.keys(HERO_THEMES).forEach((hid) => {
         const img = new Image();
-        img.src = `sprites/${hid}.png?v=3`;
+        img.src = `sprites/${hid}.png?v=4`;
         this.heroSprites[hid] = img;
 
         const endImg = new Image();
-        endImg.src = `sprites/${hid}_end.png?v=3`;
+        endImg.src = `sprites/${hid}_end.png?v=4`;
         this.heroEndSprites[hid] = endImg;
       });
       this.setArena(this.currentArenaId);
@@ -286,7 +286,7 @@
 
       const st = fighter.state;
       let ox = 0;
-      // Grounded stance: Arthur/Sylvana/Magnus stand firmly on the floor; Morgana floats slightly
+      // Grounded stance: Arthur/Michelle/Magnus stand firmly on the floor; Morgana floats slightly
       let bodyY = fighter.hero === 'morgana' ? Math.sin(now * 0.004 + (side === 'left' ? 0 : 2)) * 2 * s : 0;
       let lean = 0;
       let alpha = 1;
@@ -418,7 +418,7 @@
         const t = Math.min(1, Math.max(0, now - p.startTime) / p.duration);
         const theme = HERO_THEMES[p.hero] || HERO_THEMES.arthur;
 
-        const arc = p.hero === 'sylvana' ? 0 : Math.sin(t * Math.PI) * -28 * s;
+        const arc = p.hero === 'michelle' ? 0 : Math.sin(t * Math.PI) * -28 * s;
         const nx = p.sx + (p.ex - p.sx) * t;
         const ny = p.sy + (p.ey - p.sy) * t + arc;
         const ang = Math.atan2(ny - p.y, nx - p.x);
@@ -445,28 +445,40 @@
         ctx.shadowColor = p.isGuardBreak ? '#ffe07d' : theme.primary;
         ctx.shadowBlur = 14;
 
-        if (p.hero === 'sylvana') {
-          const len = 48 * s * mul;
-          ctx.strokeStyle = p.isGuardBreak ? '#ffe07d' : '#a16207';
+        if (p.hero === 'michelle') {
+          // Cupid Arrow: glowing rose-gold shaft, pink fletching, and golden-rimmed heart arrowhead
+          const len = 50 * s * mul;
+          ctx.strokeStyle = p.isGuardBreak ? '#ffe07d' : '#fda4af';
           ctx.lineWidth = 3 * s;
           ctx.beginPath();
           ctx.moveTo(-len * 0.6, 0);
-          ctx.lineTo(len * 0.4, 0);
+          ctx.lineTo(len * 0.36, 0);
           ctx.stroke();
-          ctx.fillStyle = '#ef4444';
+
+          // Pink feather fletching at tail
+          ctx.fillStyle = p.isGuardBreak ? '#ffe07d' : '#fbcfe8';
           ctx.beginPath();
-          ctx.moveTo(-len * 0.6, 0);
-          ctx.lineTo(-len * 0.8, -5 * s);
-          ctx.lineTo(-len * 0.8, 5 * s);
+          ctx.moveTo(-len * 0.52, 0);
+          ctx.lineTo(-len * 0.78, -6 * s * mul);
+          ctx.lineTo(-len * 0.68, 0);
+          ctx.lineTo(-len * 0.78, 6 * s * mul);
           ctx.closePath();
           ctx.fill();
-          ctx.fillStyle = p.isGuardBreak ? '#ffffff' : '#26e6b8';
+
+          // Heart-shaped Cupid arrowhead pointing along +X
+          const tipX = len * 0.6;
+          const baseX = len * 0.34;
+          const hr = 6.5 * s * mul;
+          ctx.fillStyle = p.isGuardBreak ? '#ffffff' : '#ff4d8d';
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 1.6 * s;
           ctx.beginPath();
-          ctx.moveTo(len * 0.52, 0);
-          ctx.lineTo(len * 0.32, -5 * s);
-          ctx.lineTo(len * 0.32, 5 * s);
+          ctx.moveTo(tipX, 0);
+          ctx.bezierCurveTo(baseX + hr * 0.9, -hr * 1.45, baseX - hr * 0.55, -hr * 0.95, baseX, 0);
+          ctx.bezierCurveTo(baseX - hr * 0.55, hr * 0.95, baseX + hr * 0.9, hr * 1.45, tipX, 0);
           ctx.closePath();
           ctx.fill();
+          ctx.stroke();
         } else {
           // Glowing energy bolt / orb
           ctx.fillStyle = p.isGuardBreak ? '#ffe07d' : theme.primary;
