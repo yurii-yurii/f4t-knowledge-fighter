@@ -1,6 +1,6 @@
-// Smooth 60 FPS 2D Canvas Renderer: 3 JPEG Arenas + 4 Animated PNG Sprite-Sheet Heroes + VFX
+// Smooth 60 FPS 2D Canvas Renderer: 4 JPEG Arenas + 4 Animated PNG Sprite-Sheet Heroes + VFX
 (function () {
-  const ARENA_IDS = ['academy_courtyard', 'enchanted_forest', 'volcanic_citadel'];
+  const ARENA_IDS = ['academy_courtyard', 'enchanted_forest', 'volcanic_citadel', 'joseon_palace'];
   const CROSSFADE_MS = 115;
 
   function clamp01(v) {
@@ -74,11 +74,11 @@
       this.arenaImages = {};
       Object.keys(HERO_THEMES).forEach((hid) => {
         const img = new Image();
-        img.src = `sprites/${hid}.png?v=4`;
+        img.src = `sprites/${hid}.png?v=5`;
         this.heroSprites[hid] = img;
 
         const endImg = new Image();
-        endImg.src = `sprites/${hid}_end.png?v=4`;
+        endImg.src = `sprites/${hid}_end.png?v=5`;
         this.heroEndSprites[hid] = endImg;
       });
       this.setArena(this.currentArenaId);
@@ -554,22 +554,35 @@
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
 
-      // Floating motes
+      // Floating motes / drifting sakura petals for Joseon Palace
+      const isJoseon = this.currentArenaId === 'joseon_palace';
       const moteColor =
         this.currentArenaId === 'volcanic_citadel'
           ? '255, 140, 60'
           : this.currentArenaId === 'enchanted_forest'
           ? '110, 231, 183'
+          : isJoseon
+          ? '255, 175, 205'
           : '255, 224, 130';
       for (const m of this.motes) {
-        m.y -= m.vy * (dt * 0.06);
-        m.x += m.vx * (dt * 0.06);
-        if (m.y < 0) m.y = 1;
+        if (isJoseon) {
+          m.y += m.vy * (dt * 0.045);
+          m.x += (m.vx * 1.4 + 0.00025) * (dt * 0.06);
+          if (m.y > 1) m.y = 0;
+        } else {
+          m.y -= m.vy * (dt * 0.06);
+          m.x += m.vx * (dt * 0.06);
+          if (m.y < 0) m.y = 1;
+        }
         if (m.x < 0) m.x = 1;
         if (m.x > 1) m.x = 0;
         ctx.fillStyle = `rgba(${moteColor}, ${m.a})`;
         ctx.beginPath();
-        ctx.arc(m.x * w, m.y * h, m.r, 0, Math.PI * 2);
+        if (isJoseon) {
+          ctx.ellipse(m.x * w, m.y * h, m.r * 1.45, m.r * 0.72, m.y * 6, 0, Math.PI * 2);
+        } else {
+          ctx.arc(m.x * w, m.y * h, m.r, 0, Math.PI * 2);
+        }
         ctx.fill();
       }
     }

@@ -16,6 +16,20 @@
   const VALID_CATEGORIES = new Set([
     'english', 'geography', 'history', 'space', 'science', 'biology', 'general', 'technology'
   ]);
+  const VALID_ARENA_CHOICES = new Set([
+    'random', 'academy_courtyard', 'enchanted_forest', 'volcanic_citadel', 'joseon_palace'
+  ]);
+  const ARENA_LABELS = {
+    random: '🎲 Random Arena',
+    academy_courtyard: '🏰 Academy Courtyard',
+    enchanted_forest: '🌲 Enchanted Forest',
+    volcanic_citadel: '🌋 Volcanic Citadel',
+    joseon_palace: '🏯 Joseon Palace'
+  };
+
+  function safeArenaChoice(val) {
+    return typeof val === 'string' && VALID_ARENA_CHOICES.has(val) ? val : 'random';
+  }
   const CATEGORY_LABELS = {
     english: '🇬🇧 ENGLISH',
     geography: '🌍 GEOGRAPHY',
@@ -47,10 +61,20 @@
     magnus: '#ff6a1a',
     morgana: '#c44dff'
   };
+  const HERO_NAMES = {
+    arthur: 'ARTHUR',
+    michelle: 'K POP CUPID',
+    magnus: 'MAGNUS',
+    morgana: 'MORGANA'
+  };
 
   function safeHero(hero) {
     if (hero === 'sylvana') return 'michelle';
     return typeof hero === 'string' && VALID_HEROES.has(hero) ? hero : 'arthur';
+  }
+
+  function heroDisplayName(hero) {
+    return HERO_NAMES[safeHero(hero)] || 'ARTHUR';
   }
 
   function clampInt(val, min, max, fallback = min) {
@@ -140,6 +164,7 @@
     myHero: 'arthur',
     myReady: false,
     category: 'english',
+    arena: 'random',
     hostId: null    // Whoever clicks START becomes the active match host
   };
 
@@ -343,18 +368,27 @@
       btn.classList.toggle('active', btn.dataset.hero === room.myHero);
     });
     const hint = $('selected-hero-hint');
-    if (hint) hint.textContent = `Selected: ${safeHero(room.myHero).toUpperCase()}`;
+    if (hint) hint.textContent = `Selected: ${heroDisplayName(room.myHero)}`;
   }
 
   function syncTopicUI() {
     const bridge = window.F4TBridge;
     const cat = safeCategory(room.category);
+    const ar = safeArenaChoice(room.arena);
     document.querySelectorAll('.topic-card').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.topic === cat);
       btn.disabled = !bridge.inF4T;
     });
+    document.querySelectorAll('.arena-card').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.arena === ar);
+      btn.disabled = !bridge.inF4T;
+    });
     const hint = $('selected-topic-hint');
-    if (hint) hint.textContent = CATEGORY_FULL_LABELS[cat] || '🇬🇧 English Language';
+    if (hint) {
+      const catText = CATEGORY_FULL_LABELS[cat] || '🇬🇧 English Language';
+      const arText = ARENA_LABELS[ar] || '🎲 Random Arena';
+      hint.textContent = `${catText} • ${arText}`;
+    }
   }
 
   function syncMuteButtons() {
@@ -562,7 +596,8 @@
 
     const pA = readyPlayers[0];
     const pB = readyPlayers[1];
-    const arenaId = arena.getRandomArenaId();
+    const chosenArena = safeArenaChoice(room.arena);
+    const arenaId = chosenArena === 'random' ? arena.getRandomArenaId() : chosenArena;
 
     const payload = {
       type: 'MATCH_START',
@@ -1496,8 +1531,10 @@
   }
 
   function buildReviewText() {
-    const labelA = match.mySlot === 'A' ? `YOU (${match.aHero.toUpperCase()})` : (match.mySlot === 'SPEC' ? `Player 1 (${match.aHero.toUpperCase()})` : `OPPONENT (${match.aHero.toUpperCase()})`);
-    const labelB = match.mySlot === 'B' ? `YOU (${match.bHero.toUpperCase()})` : (match.mySlot === 'SPEC' ? `Player 2 (${match.bHero.toUpperCase()})` : `OPPONENT (${match.bHero.toUpperCase()})`);
+    const nameA = heroDisplayName(match.aHero);
+    const nameB = heroDisplayName(match.bHero);
+    const labelA = match.mySlot === 'A' ? `YOU (${nameA})` : (match.mySlot === 'SPEC' ? `Player 1 (${nameA})` : `OPPONENT (${nameA})`);
+    const labelB = match.mySlot === 'B' ? `YOU (${nameB})` : (match.mySlot === 'SPEC' ? `Player 2 (${nameB})` : `OPPONENT (${nameB})`);
     const lines = [
       `KNOWLEDGE KOMBAT — FIGHT REVIEW`,
       `Topic: ${CATEGORY_LABELS[match.category] || 'English Language'}`,
@@ -1580,6 +1617,15 @@
         syncTopicUI();
         if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
         broadcastRoom({ type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
+      };
+    });
+
+    document.querySelectorAll('.arena-card').forEach((btn) => {
+      btn.onclick = () => {
+        if (room.phase !== 'LOBBY' || !bridge.inF4T) return;
+        room.arena = safeArenaChoice(btn.dataset.arena);
+        syncTopicUI();
+        broadcastRoom({ type: 'ARENA_UPDATE', arena: room.arena }, 'TCP');
       };
     });
 
@@ -1708,6 +1754,9 @@
         room.category = safeCategory(data.category);
         syncTopicUI();
         if (window.F4TQuestionLoader) window.F4TQuestionLoader.preload(room.category);
+      } else if (data.type === 'ARENA_UPDATE' && room.phase === 'LOBBY') {
+        room.arena = safeArenaChoice(data.arena);
+        syncTopicUI();
       } else if (data.type === 'MATCHES_COUNT' && from === hostId) {
         if (typeof data.value === 'number' && Number.isFinite(data.value) && data.value >= 0) {
           const val = Math.floor(data.value);
@@ -1739,6 +1788,9 @@
           }, 'TCP');
           if (room.category !== 'english') {
             bridge.send(from, { type: 'CATEGORY_UPDATE', category: room.category }, 'TCP');
+          }
+          if (room.arena !== 'random') {
+            bridge.send(from, { type: 'ARENA_UPDATE', arena: room.arena }, 'TCP');
           }
         }
       } else if (data.type === 'COUNTDOWN' && from === hostId && !isHost() && room.phase === 'LOBBY') {

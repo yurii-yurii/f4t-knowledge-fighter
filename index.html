@@ -316,7 +316,7 @@
       flex-shrink: 0;
     }
     .hero-sprite.arthur { background-image: url('./sprites/arthur.png?v=4'); }
-    .hero-sprite.michelle { background-image: url('./sprites/michelle.png?v=4'); }
+    .hero-sprite.michelle { background-image: url('./sprites/michelle.png?v=5'); }
     .hero-sprite.magnus { background-image: url('./sprites/magnus.png?v=4'); }
     .hero-sprite.morgana { background-image: url('./sprites/morgana.png?v=4'); }
 
@@ -442,6 +442,78 @@
     }
     .topic-ico { font-size: 14px; line-height: 1; }
 
+    .arena-picker-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border-top: 1px solid #1e2d47;
+      padding-top: 5px;
+    }
+    .arena-picker-label {
+      font-size: 10.5px;
+      font-weight: 800;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .arena-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .arena-card {
+      position: relative;
+      height: 28px;
+      border-radius: 7px;
+      border: 2px solid #334155;
+      background-color: #172236;
+      background-size: cover;
+      background-position: center;
+      color: #f8fafc;
+      font-size: 10.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      overflow: hidden;
+      min-width: 0;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+      transition: all 0.15s;
+    }
+    .arena-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: rgba(7, 10, 20, 0.52);
+      transition: background 0.15s;
+    }
+    .arena-card > span {
+      position: relative;
+      z-index: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .arena-card:hover:not(:disabled) { border-color: #94a3b8; }
+    .arena-card:hover:not(:disabled)::before { background: rgba(7, 10, 20, 0.34); }
+    .arena-card:disabled { opacity: 0.6; cursor: not-allowed; }
+    .arena-card.active {
+      border-color: #fbbf24;
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.38);
+      color: #fef08a;
+    }
+    .arena-card.active::before { background: rgba(7, 10, 20, 0.28); }
+    .arena-card.a-random { background: linear-gradient(135deg, #1e293b, #312e81); }
+    .arena-card.a-academy { background-image: url('./arenas/academy_courtyard.jpg'); }
+    .arena-card.a-forest { background-image: url('./arenas/enchanted_forest.jpg'); }
+    .arena-card.a-citadel { background-image: url('./arenas/volcanic_citadel.jpg'); }
+    .arena-card.a-joseon { background-image: url('./arenas/joseon_palace.jpg'); }
+
     .roster-list {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -561,6 +633,8 @@
     @media (max-width: 520px) {
       .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .topic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .arena-picker-row { flex-direction: column; align-items: stretch; gap: 4px; }
+      .arena-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .roster-list, .roster-list.size-xs { grid-template-columns: 1fr; }
       .rules-drawer { grid-template-columns: 1fr; }
       .hero-chip { flex-direction: row; text-align: left; padding: 4px 6px; gap: 6px; }
@@ -575,6 +649,8 @@
       .hero-chip { padding: 3px 6px; }
       .hero-portrait, .hero-portrait .hero-sprite { width: 44px; height: 44px; }
       .topic-card { padding: 4px 5px; font-size: 11px; }
+      .arena-picker-row { padding-top: 4px; }
+      .arena-card { height: 24px; font-size: 10px; }
       .roster-list { max-height: 60px; }
       .primary-btn, .start-btn { padding: 6px 8px; font-size: 12px; }
     }
@@ -961,8 +1037,8 @@
             <span class="hero-check">✓</span>
             <div class="hero-portrait"><div class="hero-sprite michelle"></div></div>
             <div class="hero-info">
-              <div class="hero-name">MICHELLE</div>
-              <div class="hero-role">Sakura Cupid</div>
+              <div class="hero-name">K POP CUPID</div>
+              <div class="hero-role">Heart Archer</div>
             </div>
           </button>
           <button class="hero-chip" data-hero="magnus" style="--hero-color:#ff6a1a">
@@ -986,8 +1062,8 @@
 
       <div class="lobby-section">
         <div class="step-head">
-          <div class="step-title"><span class="step-num">2</span> Choose Quiz Topic</div>
-          <div id="selected-topic-hint" class="step-hint">🇬🇧 English Language</div>
+          <div class="step-title"><span class="step-num">2</span> Choose Quiz Topic &amp; Arena</div>
+          <div id="selected-topic-hint" class="step-hint">🇬🇧 English Language • 🎲 Random Arena</div>
         </div>
         <div class="topic-grid">
           <button class="topic-card active" data-topic="english"><span class="topic-ico">🇬🇧</span><span>English</span></button>
@@ -998,6 +1074,16 @@
           <button class="topic-card" data-topic="biology"><span class="topic-ico">🧬</span><span>Biology</span></button>
           <button class="topic-card" data-topic="general"><span class="topic-ico">💡</span><span>General</span></button>
           <button class="topic-card" data-topic="technology"><span class="topic-ico">💻</span><span>Tech &amp; IT</span></button>
+        </div>
+        <div class="arena-picker-row">
+          <span class="arena-picker-label">Arena:</span>
+          <div class="arena-grid">
+            <button class="arena-card a-random active" data-arena="random"><span>🎲 Random</span></button>
+            <button class="arena-card a-academy" data-arena="academy_courtyard"><span>🏰 Academy</span></button>
+            <button class="arena-card a-forest" data-arena="enchanted_forest"><span>🌲 Forest</span></button>
+            <button class="arena-card a-citadel" data-arena="volcanic_citadel"><span>🌋 Citadel</span></button>
+            <button class="arena-card a-joseon" data-arena="joseon_palace"><span>🏯 Joseon</span></button>
+          </div>
         </div>
       </div>
 
@@ -1063,7 +1149,7 @@
 
   <script src="./f4tBridge.js?v=24"></script>
   <script src="./questions.js?v=26"></script>
-  <script src="./pixelArt.js?v=30"></script>
-  <script src="./game.js?v=34"></script>
+  <script src="./pixelArt.js?v=32"></script>
+  <script src="./game.js?v=36"></script>
 </body>
 </html>
