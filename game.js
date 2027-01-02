@@ -24,7 +24,7 @@
     academy_courtyard: '🏰 Academy Courtyard',
     enchanted_forest: '🌲 Enchanted Forest',
     volcanic_citadel: '🌋 Volcanic Citadel',
-    joseon_palace: '🏯 Joseon Palace'
+    joseon_palace: '🏯 Korea'
   };
 
   function safeArenaChoice(val) {
@@ -63,7 +63,7 @@
   };
   const HERO_NAMES = {
     arthur: 'ARTHUR',
-    michelle: 'K POP CUPID',
+    michelle: 'MICHELLE - K POP CUPID',
     magnus: 'MAGNUS',
     morgana: 'MORGANA'
   };
