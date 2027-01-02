@@ -1,7 +1,7 @@
 // Lightweight lazy loader for Knowledge Kombat question categories (zero lag on startup)
 (function () {
   const ALL_CATS = ['english', 'geography', 'history', 'space', 'science', 'biology', 'general', 'technology'];
-  const VERSION = '25';
+  const VERSION = '26';
   const pending = new Map();
 
   window.F4T_CATEGORY_BANK = window.F4T_CATEGORY_BANK || {};
